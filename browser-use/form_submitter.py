@@ -32,10 +32,7 @@ async def browser_use_submit(preparation_id: str, scholarship: dict) -> dict:
 
         prompt = _build_submission_prompt(url, scholarship, prep, personal_info, essay_text)
 
-        try:
-            from submitter import _get_submitter_llm, _build_browser_kwargs
-        except ImportError:
-            from submitter import _get_submitter_llm, _build_browser_kwargs
+        from submitter import _get_submitter_llm, _build_browser_kwargs
 
         try:
             llm = _get_submitter_llm()

@@ -283,11 +283,12 @@ def build_document_pack(preparation_id: str) -> dict:
 def save_preparation_field(preparation_id: str, field_name: str, value) -> None:
     if field_name not in CANONICAL_FIELDS:
         raise ValueError(f"Unknown field: {field_name}")
+    from psycopg2 import sql
     from db import get_conn
 
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE application_preparations SET {field_name} = %s, updated_at = NOW() WHERE id = %s",
-                (value, preparation_id),
+            stmt = sql.SQL("UPDATE application_preparations SET {} = %s, updated_at = NOW() WHERE id = %s").format(
+                sql.Identifier(field_name)
             )
+            cur.execute(stmt, (value, preparation_id))
