@@ -704,15 +704,6 @@ def _build_browser_llm():
     return None
 
 
-def _stable_gemini_model(raw_model: str, *, lite: bool) -> str:
-    lowered = raw_model.strip().lower()
-    if "2.0-flash-lite" in lowered:
-        return "gemini-2.5-flash-lite"
-    if "preview" in lowered:
-        return "gemini-2.5-flash-lite" if lite else "gemini-2.5-flash"
-    return raw_model
-
-
 async def _browser_use_scrape(config: dict, max_items: int) -> list:
     """Use Browser-Use Agent to scrape a JS-rendered scholarship page."""
     llm = _build_browser_llm()

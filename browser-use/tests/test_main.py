@@ -33,11 +33,10 @@ def test_resolve_submission_url_prefers_verified_live_target():
     }
 
     assert (
-        _resolve_submission_url(
-            scholarship,
-            "https://scholarships360.org/scholarships/computer-science-scholarships/",
-        )
-        == "https://apply.example.org/submit"
+    _resolve_submission_url(
+        scholarship,
+    )
+    == "https://apply.example.org/submit"
     )
 
 
@@ -53,7 +52,6 @@ def test_resolve_submission_url_rejects_unverified_submission_target():
     try:
         _resolve_submission_url(
             scholarship,
-            "https://scholarships360.org/scholarships/computer-science-scholarships/",
         )
     except ValueError as exc:
         assert "verified live application target" in str(exc).lower()

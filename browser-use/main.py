@@ -102,7 +102,7 @@ class HealthResponse(BaseModel):
     supervisor_running: bool
 
 
-def _resolve_submission_url(scholarship: dict, requested_submission_url: str) -> str:
+def _resolve_submission_url(scholarship: dict) -> str:
     verified_live_url = scholarship.get("verified_live_url")
     if verified_live_url:
         return str(verified_live_url)
@@ -359,7 +359,7 @@ async def submit(req: SubmitRequest, request: Request):
         raise HTTPException(404, "Scholarship not found")
 
     try:
-        submission_url = _resolve_submission_url(dict(scholarship), req.submission_url)
+        submission_url = _resolve_submission_url(dict(scholarship))
     except ValueError as exc:
         return {"status": "blocked", "message": str(exc)}
 
