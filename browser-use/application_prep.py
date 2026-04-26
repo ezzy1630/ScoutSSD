@@ -4,16 +4,64 @@ from typing import Dict, Iterable, List
 
 
 CANONICAL_FIELDS = [
-    ("full_name", "full_name"),
-    ("preferred_name", "preferred_name"),
-    ("email", "email"),
-    ("phone", "phone"),
-    ("linkedin_url", "linkedin_url"),
-    ("school", "school"),
-    ("major", "major"),
-    ("gpa", "gpa"),
-    ("us_citizen", "us_citizen"),
+    "full_name",
+    "email",
+    "phone",
+    "date_of_birth",
+    "address",
+    "city",
+    "state",
+    "zip_code",
+    "country",
+    "high_school",
+    "high_school_gpa",
+    "high_school_graduation_year",
+    "university",
+    "university_gpa",
+    "major",
+    "minor",
+    "expected_graduation",
+    "extracurricular_activities",
+    "honors_and_awards",
+    "community_service",
+    "work_experience",
+    "financial_need_description",
+    "career_goals",
+    "personal_statement_prompt",
+    "personal_statement_response",
+    "recommendation_letter_1_name",
+    "recommendation_letter_1_email",
+    "recommendation_letter_2_name",
+    "recommendation_letter_2_email",
+    "additional_essay_1_prompt",
+    "additional_essay_1_response",
+    "fafsa_sar_received",
+    "expected_family_contribution",
+    "citizenship_status",
+    "first_generation_college_student",
+    "disability_status",
+    "military_status",
+    "veteran_status",
+    "gender",
+    "race_ethnicity",
+    "religion",
+    "organization_affiliations",
+    "employer",
+    "linkedin_url",
+    "portfolio_url",
 ]
+
+_LEGACY_FIELD_MAP = {
+    "preferred_name": None,
+    "school": "university",
+    "gpa": "university_gpa",
+    "us_citizen": "citizenship_status",
+}
+
+_CANONICAL_TO_LEGACY: Dict[str, str] = {}
+for _old, _new in _LEGACY_FIELD_MAP.items():
+    if _new is not None:
+        _CANONICAL_TO_LEGACY[_new] = _old
 
 DOCUMENT_FIELD_HINTS = {
     "resume",
@@ -70,9 +118,14 @@ def _classify_missing_blocker(missing: Iterable[str]) -> str:
 
 def build_canonical_fields(fact_map: Dict[str, object]) -> List[Dict[str, object]]:
     fields: List[Dict[str, object]] = []
-    for field_name, source_key in CANONICAL_FIELDS:
+    for field_name in CANONICAL_FIELDS:
+        source_key = field_name
         if source_key not in fact_map:
-            continue
+            legacy = _CANONICAL_TO_LEGACY.get(source_key)
+            if legacy and legacy in fact_map:
+                source_key = legacy
+            else:
+                continue
         fields.append(
             {
                 "field_name": field_name,
@@ -83,6 +136,23 @@ def build_canonical_fields(fact_map: Dict[str, object]) -> List[Dict[str, object
             }
         )
     return fields
+
+
+def calculate_readiness_score(
+    filled_fields: Dict[str, object] | List[str],
+    *,
+    total_required: int | None = None,
+    missing_count: int = 0,
+    has_screenshots: bool = False,
+) -> int:
+    if isinstance(filled_fields, dict):
+        filled = {k for k, v in filled_fields.items() if v is not None and v != ""}
+    else:
+        filled = set(filled_fields)
+    if total_required is not None:
+        missing_count = max(0, total_required - len(filled))
+    score = 100 - missing_count * 20 + (10 if has_screenshots else 0)
+    return max(0, min(score, 100))
 
 
 def summarize_preparation(
@@ -103,7 +173,7 @@ def summarize_preparation(
         missing.append("essay")
 
     screenshot_pending = not bool(screenshots)
-    readiness_score = max(0, 100 - len(missing) * 20 + (10 if screenshots else 0))
+    readiness_score = max(0, min(100 - len(missing) * 20 + (10 if screenshots else 0), 100))
     blocker_category = None
     if missing or overlap_blocked:
         status = "blocked_action_needed"
@@ -138,3 +208,86 @@ def summarize_preparation(
         "approval_mode": approval_mode,
         "blocker_category": blocker_category,
     }
+
+
+_PERSONAL_FIELDS = [
+    "full_name", "email", "phone", "date_of_birth", "address", "city",
+    "state", "zip_code", "country", "gender", "race_ethnicity",
+    "citizenship_status", "military_status", "veteran_status",
+    "disability_status", "religion", "linkedin_url", "portfolio_url",
+]
+
+_ACADEMIC_FIELDS = [
+    "high_school", "high_school_gpa", "high_school_graduation_year",
+    "university", "university_gpa", "major", "minor", "expected_graduation",
+    "extracurricular_activities", "honors_and_awards",
+    "first_generation_college_student",
+]
+
+_FINANCIAL_FIELDS = [
+    "financial_need_description", "fafsa_sar_received",
+    "expected_family_contribution", "employer",
+]
+
+
+def build_document_pack(preparation_id: str) -> dict:
+    from db import get_conn
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM application_preparations WHERE id = %s",
+                (preparation_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise ValueError(f"Preparation {preparation_id} not found")
+            cols = [desc[0] for desc in cur.description]
+            prep = dict(zip(cols, row))
+
+    personal_info = {f: prep.get(f) for f in _PERSONAL_FIELDS if prep.get(f) is not None}
+    academic_info = {f: prep.get(f) for f in _ACADEMIC_FIELDS if prep.get(f) is not None}
+    financial_info = {f: prep.get(f) for f in _FINANCIAL_FIELDS if prep.get(f) is not None}
+
+    essays = []
+    if prep.get("personal_statement_prompt") and prep.get("personal_statement_response"):
+        essays.append({"prompt": prep["personal_statement_prompt"], "response": prep["personal_statement_response"]})
+    for i in range(1, 4):
+        p_key = f"additional_essay_{i}_prompt"
+        r_key = f"additional_essay_{i}_response"
+        if prep.get(p_key) and prep.get(r_key):
+            essays.append({"prompt": prep[p_key], "response": prep[r_key]})
+
+    recommendations = []
+    for i in range(1, 4):
+        n_key = f"recommendation_letter_{i}_name"
+        e_key = f"recommendation_letter_{i}_email"
+        if prep.get(n_key):
+            recommendations.append({"name": prep[n_key], "email": prep.get(e_key)})
+
+    return {
+        "personal_info": personal_info,
+        "academic_info": academic_info,
+        "essays": essays,
+        "recommendations": recommendations,
+        "financial_info": financial_info,
+        "metadata": {
+            "preparation_id": preparation_id,
+            "scholarship_title": prep.get("scholarship_title"),
+            "application_url": prep.get("application_url"),
+            "priority_score": prep.get("priority_score"),
+        },
+    }
+
+
+def save_preparation_field(preparation_id: str, field_name: str, value) -> None:
+    if field_name not in CANONICAL_FIELDS:
+        raise ValueError(f"Unknown field: {field_name}")
+    from db import get_conn
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE application_preparations SET {field_name} = %s, updated_at = NOW() WHERE id = %s",
+                (value, preparation_id),
+            )

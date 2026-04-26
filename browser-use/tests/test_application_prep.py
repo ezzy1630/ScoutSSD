@@ -1,14 +1,13 @@
 def _fact_map():
     return {
-        "preferred_name": "Ezzy",
         "full_name": "Your Name",
         "email": "your.email@example.com",
         "phone": "5551234567",
         "linkedin_url": "https://www.linkedin.com/in/your-username/",
-        "school": "University of California, Santa Cruz",
+        "university": "University of California, Santa Cruz",
         "major": "Double major: Computer Science (B.S.) & Cognitive Science",
-        "gpa": "3.4",
-        "us_citizen": True,
+        "university_gpa": "3.4",
+        "citizenship_status": "US Citizen",
     }
 
 
@@ -22,7 +21,7 @@ def test_builds_canonical_application_fields_from_facts():
     assert field_map["email"]["value"] == "your.email@example.com"
     assert field_map["phone"]["value"] == "5551234567"
     assert field_map["linkedin_url"]["value"] == "https://www.linkedin.com/in/your-username/"
-    assert field_map["school"]["value"] == "University of California, Santa Cruz"
+    assert field_map["university"]["value"] == "University of California, Santa Cruz"
     assert field_map["major"]["source_type"] == "fact_ledger"
 
 
@@ -219,3 +218,62 @@ def test_manual_review_can_be_requested_explicitly():
 
     assert summary["status"] == "blocked_action_needed"
     assert summary["blocker_category"] == "manual_review"
+
+
+def test_canonical_fields_count():
+    from application_prep import CANONICAL_FIELDS
+
+    assert len(CANONICAL_FIELDS) >= 25, f"Expected >= 25 canonical fields, got {len(CANONICAL_FIELDS)}"
+
+
+def test_canonical_fields_has_key_fields():
+    from application_prep import CANONICAL_FIELDS
+
+    required = [
+        "full_name", "email", "university", "major",
+        "personal_statement_prompt", "personal_statement_response",
+    ]
+    for field in required:
+        assert field in CANONICAL_FIELDS, f"Missing canonical field: {field}"
+
+
+def test_save_preparation_field_rejects_unknown():
+    import pytest
+    from application_prep import save_preparation_field
+
+    with pytest.raises(ValueError, match="Unknown field"):
+        save_preparation_field("test-id", "invalid_field_name", "value")
+
+
+def test_readiness_score_capped_at_100():
+    from application_prep import CANONICAL_FIELDS, calculate_readiness_score
+
+    full_prep = {f: "test_value" for f in CANONICAL_FIELDS}
+    score = calculate_readiness_score(full_prep, has_screenshots=True)
+    assert score <= 100, f"Readiness score {score} exceeds 100"
+    assert score >= 0, f"Readiness score {score} is negative"
+
+
+def test_readiness_score_never_negative():
+    from application_prep import calculate_readiness_score
+
+    score = calculate_readiness_score({}, missing_count=10, has_screenshots=False)
+    assert score >= 0, f"Readiness score {score} is negative"
+
+
+def test_readiness_score_with_screenshots_cannot_exceed_100():
+    from application_prep import calculate_readiness_score
+
+    score = calculate_readiness_score({"a": 1, "b": 2}, missing_count=0, has_screenshots=True)
+    assert score == 100
+
+
+def test_legacy_field_mapping_in_build_canonical_fields():
+    from application_prep import build_canonical_fields
+
+    legacy_map = {"school": "UCSC", "gpa": "3.8", "us_citizen": True, "full_name": "Test User"}
+    fields = build_canonical_fields(legacy_map)
+    field_map = {f["field_name"]: f for f in fields}
+    assert field_map["university"]["value"] == "UCSC"
+    assert field_map["university_gpa"]["value"] == "3.8"
+    assert field_map["citizenship_status"]["value"] is True
