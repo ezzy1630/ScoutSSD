@@ -68,7 +68,7 @@ services:
     DISCORD_ERROR_CHANNEL_ID: ${DISCORD_ERROR_CHANNEL_ID:-}
     DISCORD_DIGEST_CHANNEL_ID: ${DISCORD_DIGEST_CHANNEL_ID:-}
     # Public URL of this service
-      SCOUTSCHOLAR_OPS_URL: ${SCOUTSCHOLAR_OPS_URL:-http://localhost:8001}
+      SCOUTSCHOLAR_OPS_URL: ${SCOUTSCHOLAR_OPS_URL:-http://localhost:8000}
       # Secure callback secret for /ops/delivery/callback endpoint
       SCOUTSCHOLAR_CALLBACK_SECRET: ${SCOUTSCHOLAR_CALLBACK_SECRET:-}
       # Shared secret for browser-use/operator actions
@@ -87,7 +87,7 @@ services:
       # Master auto-submit switch (keep false unless explicitly enabling)
       AUTO_SUBMIT_ENABLED: ${AUTO_SUBMIT_ENABLED:-false}
     ports:
-      - "${BROWSER_USE_PORT:-8001}:8000"
+      - "${BROWSER_USE_PORT:-8000}:8000"
     volumes:
       - ./docker-data/browser-use:/app/data
       - ./source_configs:/app/source_configs:ro

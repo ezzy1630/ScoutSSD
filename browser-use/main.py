@@ -201,10 +201,19 @@ def _strip_tags(text):
     return _re_tag.sub("", str(text))
 
 
+_secret_warning_logged = False
+
+
 def _verify_callback_secret(request: Request) -> bool:
     """Verify the callback secret from the request header or query param."""
+    global _secret_warning_logged
     expected = os.environ.get("SCOUTSCHOLAR_CALLBACK_SECRET", "")
     if not expected:
+        if not _secret_warning_logged:
+            logger.warning(
+                "SCOUTSCHOLAR_CALLBACK_SECRET is not set — webhook endpoints are UNAUTHENTICATED. Set this in production!"
+            )
+            _secret_warning_logged = True
         return True
     auth_header = request.headers.get("authorization", "")
     if auth_header.startswith("Bearer "):
@@ -270,6 +279,10 @@ def _check_db_connection() -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     apply_schema()
+    if not os.environ.get("SCOUTSCHOLAR_CALLBACK_SECRET", ""):
+        logger.warning(
+            "SCOUTSCHOLAR_CALLBACK_SECRET is not set — webhook endpoints are UNAUTHENTICATED. Set this in production!"
+        )
     app.state.session_store = SessionStore(SESSION_DIR)
     app.state.supervisor = None
     if supervisor_enabled():
