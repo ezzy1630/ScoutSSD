@@ -274,6 +274,7 @@ def test_run_tick_continues_public_work_while_fastweb_needs_login(monkeypatch, t
 
     monkeypatch.setattr(service, "discover_source", fake_discover)
     monkeypatch.setattr(service, "process_scholarships", fake_process)
+    monkeypatch.setattr("supervisor.log_system_event", lambda *a, **kw: None)
 
     action = asyncio.run(service.run_tick())
 
@@ -1052,7 +1053,7 @@ def test_prepare_scholarship_uses_resolved_application_url_for_current_url(monke
 
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr("supervisor.qualify_scholarship", lambda scholarship, facts: {
+    monkeypatch.setattr("supervisor.qualify_scholarship", lambda scholarship, facts, source_success_rates=None: {
         "eligible": True,
         "needs_review": False,
         "reasons": [],

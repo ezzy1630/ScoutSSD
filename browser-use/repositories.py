@@ -18,7 +18,7 @@ def normalize_title(value: str | None) -> str:
 
 # UTM and tracking params to strip before fingerprinting
 _TRACKING_PARAMS = frozenset({
-    "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+    "utm", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
     "utm_id", "utm_referrer", "ref", "referral", "fbclid", "gclid",
     "msclkid", "hsa_acc", "hsa_cam", "hsa_grp", "hsa_ad", "hsa_src",
     "mc_cid", "mc_eid",

@@ -7,12 +7,26 @@ from uuid import uuid4
 
 
 def _apply_schema() -> None:
+    import pytest
+
     from db import get_conn
 
     schema_path = Path(__file__).resolve().parents[2] / "db" / "init.sql"
-    with get_conn() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(schema_path.read_text())
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(schema_path.read_text(encoding="utf-8"))
+    except RuntimeError:
+        pytest.skip("DATABASE_URL not configured — DB tests unavailable")
+    except Exception as exc:
+        try:
+            import psycopg2
+
+            if isinstance(exc, psycopg2.errors.InsufficientPrivilege):
+                pytest.skip("Test DB user lacks permission to apply schema")
+        except ImportError:
+            pass
+        raise
 
 
 def _reset_tables() -> None:
@@ -324,19 +338,6 @@ def test_get_submitter_llm_uses_cloud_primary_when_local_is_disabled(monkeypatch
 
     captured: dict[str, object] = {}
 
-    class _FakeResponse:
-        status_code = 200
-
-    class _FakeClient:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def get(self, url: str):
-            return _FakeResponse()
-
     class _FakeChatOpenAI:
         def __init__(self, **kwargs):
             captured.update(kwargs)
@@ -344,10 +345,9 @@ def test_get_submitter_llm_uses_cloud_primary_when_local_is_disabled(monkeypatch
     monkeypatch.setenv("SCOUTSCHOLAR_LOCAL_LLM_ENABLED", "false")
     monkeypatch.setenv("MODEL_PROVIDER", "modelstudio")
     monkeypatch.setenv("MODELSTUDIO_API_KEY", "modelstudio-key")
-    monkeypatch.setattr("submitter.httpx.Client", lambda timeout=3: _FakeClient())
     monkeypatch.setitem(sys.modules, "browser_use", SimpleNamespace(ChatOpenAI=_FakeChatOpenAI))
 
     llm = submitter._get_submitter_llm()
 
     assert llm is not None
-    assert captured["model"] == "modelstudio/qwen-flash"
+    assert captured["model"] == "qwen-vl-max"

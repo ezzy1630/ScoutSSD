@@ -90,7 +90,10 @@ def test_compose_grounded_draft_uses_first_person_and_profile_goals():
     assert "artificial intelligence" in draft.lower()
     assert "Where you come from:" not in draft
 
-    source_text = (_essay_dir() / "Why are you interested in the major you indicated as your first-choice major?.md").read_text()
+    source_path = _essay_dir() / "Why are you interested in the major you indicated as your first-choice major?.md"
+    if not source_path.exists():
+        source_path = _essay_dir() / "Why are you interested in the major you indicated as your first-choice major_.md"
+    source_text = source_path.read_text(encoding="utf-8")
     overlap = score_source_overlap(draft, [source_text])
 
     assert overlap["blocked"] is False

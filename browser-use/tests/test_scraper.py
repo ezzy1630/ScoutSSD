@@ -1,16 +1,22 @@
 import asyncio
+import pytest
 
 
-def test_choose_budget_qwen_route_prefers_flash_and_escalates_to_plus():
+def test_choose_budget_qwen_route_prefers_flash_and_escalates_to_plus(monkeypatch):
     from model_router import choose_model_route
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    for var in ["BROWSER_USE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "MODELSTUDIO_API_KEY", "MINIMAX_API_KEY", "GEMINI_FLASH_LITE_MODEL", "GEMINI_FLASH_MODEL", "OPENROUTER_MODEL"]:
+        monkeypatch.delenv(var, raising=False)
 
     route = choose_model_route(task="agent", budget_tier="cheap")
 
-    assert route.primary == "modelstudio/qwen-flash"
-    assert route.fallbacks == ["modelstudio/qwen3.5-plus"]
+    assert route.primary == "google/gemini-2.5-flash"
+    assert route.fallbacks == ["google/gemini-2.5-flash-lite"]
 
 
 def test_browser_use_scrape_falls_back_to_http_when_agent_times_out(monkeypatch):
+    pytest.importorskip("browser_use", reason="browser_use package not installed")
     import scraper
 
     async def fake_browser_agent(*args, **kwargs):

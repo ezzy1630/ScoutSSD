@@ -141,7 +141,7 @@ def _story_blueprint(theme: str, lowered: str) -> tuple[str, List[str], str]:
 def build_answer_bank(essay_dir: Path) -> List[Dict[str, object]]:
     entries: List[Dict[str, object]] = []
     for path in sorted(essay_dir.glob("*.md")):
-        text = path.read_text().strip()
+        text = path.read_text(encoding="utf-8").strip()
         if not text:
             continue
         cleaned = _clean_text(text)
