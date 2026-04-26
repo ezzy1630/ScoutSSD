@@ -7,9 +7,12 @@ from urllib.parse import urlparse, urlunparse
 
 import psycopg2
 import psycopg2.extras
+import psycopg2.pool
 
 
 DEFAULT_DATABASE_URL = "postgresql://scoutscholar:CHANGE_ME@localhost:5432/scoutscholar"
+
+_pool: psycopg2.pool.ThreadedConnectionPool | None = None
 
 
 def get_database_url() -> str:
@@ -21,14 +24,40 @@ def get_database_url() -> str:
     return database_url
 
 
+def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
+    global _pool
+    if _pool is None or _pool.closed:
+        min_conn = int(os.getenv("SCOUTSCHOLAR_DB_POOL_MIN", "2"))
+        max_conn = int(os.getenv("SCOUTSCHOLAR_DB_POOL_MAX", "10"))
+        _pool = psycopg2.pool.ThreadedConnectionPool(min_conn, max_conn, get_database_url())
+    return _pool
+
+
 @contextmanager
 def get_conn():
-    conn = psycopg2.connect(get_database_url())
+    pool = _get_pool()
+    conn = pool.getconn()
     conn.autocommit = True
     try:
         yield conn
     finally:
-        conn.close()
+        pool.putconn(conn)
+
+
+@contextmanager
+def transaction():
+    pool = _get_pool()
+    conn = pool.getconn()
+    conn.autocommit = False
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.autocommit = True
+        pool.putconn(conn)
 
 
 def fetch_all(query: str, params: tuple | None = None):
@@ -51,9 +80,9 @@ def execute(query: str, params: tuple | None = None):
             cursor.execute(query, params or ())
 
 
-def execute_values(query: str, rows: list[tuple]):
+def execute_values(query: str, rows: list[tuple], *, template: str | None = None, page_size: int = 100):
     if not rows:
         return
     with get_conn() as conn:
         with conn.cursor() as cursor:
-            psycopg2.extras.execute_batch(cursor, query, rows)
+            psycopg2.extras.execute_values(cursor, query, rows, template=template, page_size=page_size)
