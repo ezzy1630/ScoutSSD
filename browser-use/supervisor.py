@@ -133,9 +133,8 @@ class SupervisorService:
         self._last_auth_gate_signature: str | None = None
         # Tracks when we last forced a discovery run per source (prevents queue starvation)
         self._last_forced_discovery: Dict[str, datetime] = {}
-        # Tracks which preparation_ids have had a notification sent recently (dedup)
-        # TODO: Discord notification integration (Phase 4)
-        self._notification_sent_at: Dict[str, datetime] = {}
+    # Tracks which preparation_ids have had a notification sent recently (dedup)
+    self._notification_sent_at: Dict[str, datetime] = {}
 
     # Human escalation is only needed for these categories — everything else auto-resolves
     HUMAN_ESCALATION_BLOCKERS = {"captcha_required", "recommender_required", "identity_required"}
@@ -320,8 +319,6 @@ class SupervisorService:
                 log_system_event("forced_discovery_error", f"Forced discovery failed for {source_name}: {exc}", {"source": source_name})
 
 
-    # TODO: Discord notification integration (Phase 4)
-
     def inspect_state(self) -> Dict[str, object]:
         stale_sources: List[Dict[str, object]] = []
         auth_blocked_sources: List[Dict[str, object]] = []
@@ -410,6 +407,22 @@ class SupervisorService:
                 "essay_quality_score": row.get("essay_quality_score", 0),
                 "scholarship": scholarship,
             })
+
+        stale_names = [s["source"] for s in stale_sources]
+        auth_blocked_names = [s["source"] for s in auth_blocked_sources]
+        if stale_names or auth_blocked_names:
+            try:
+                from discord_bot import send_simple_message, is_discord_configured
+                if is_discord_configured():
+                    parts = []
+                    if stale_names:
+                        parts.append(f"Stale sources: {', '.join(stale_names)}")
+                    if auth_blocked_names:
+                        parts.append(f"Auth-blocked sources: {', '.join(auth_blocked_names)}")
+                    import asyncio
+                    asyncio.create_task(send_simple_message("\n".join(parts), channel="errors"))
+            except Exception:
+                pass
 
         return {
             "auth_blocked_sources": auth_blocked_sources,
@@ -832,10 +845,35 @@ class SupervisorService:
                     f"Recommender row created for {scholarship['title']}",
                     {"scholarship_id": str(scholarship["id"])},
                 )
-            except Exception as exc:
-                log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
+        except Exception as exc:
+            log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
 
-        # TODO: Discord notification integration (Phase 4)
+        # ── Discord notification: send review embed for ready items, digest for others ──
+        if status in {"ready_for_review", "research_ready"}:
+            try:
+                from discord_bot import send_review_notification, is_discord_configured
+                if is_discord_configured():
+                    await send_review_notification(preparation_id)
+            except Exception:
+                pass
+        elif status == "qualified":
+            try:
+                from discord_bot import send_simple_message, is_discord_configured
+                if is_discord_configured():
+                    msg = f"Scholarship qualified: {scholarship.get('title', 'Unknown')} (score: {qualification['priority_score']:.1f})"
+                    import asyncio
+                    asyncio.create_task(send_simple_message(msg, channel="digest"))
+            except Exception:
+                pass
+        elif status == "blocked_action_needed" and blocker_reason:
+            try:
+                from discord_bot import send_simple_message, is_discord_configured
+                if is_discord_configured():
+                    msg = f"Preparation blocked: {scholarship.get('title', 'Unknown')} — {blocker_reason}"
+                    import asyncio
+                    asyncio.create_task(send_simple_message(msg, channel="errors"))
+            except Exception:
+                pass
 
     async def verify_application_url(
         self,

@@ -932,7 +932,15 @@ async def sources_health():
         if is_stale:
             stale_sources.append(source_name)
 
-    # TODO: Discord notification integration (Phase 4) — replace stale session alerts
+    if stale_sources:
+        try:
+            from discord_bot import send_simple_message, is_discord_configured
+            if is_discord_configured():
+                import asyncio
+                msg = f"Stale session alert: {', '.join(stale_sources)} (>{STALE_DAYS}d since last verification)"
+                asyncio.create_task(send_simple_message(msg, channel="errors"))
+        except Exception:
+            pass
 
     return {"sources": health_rows, "stale_count": len(stale_sources)}
 

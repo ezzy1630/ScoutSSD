@@ -996,6 +996,17 @@ def mark_preparation_approved(preparation_id: str, comment: str | None = None) -
         {"preparation_id": preparation_id, "comment": comment},
     )
 
+    try:
+        from discord_bot import send_simple_message, is_discord_configured
+        if is_discord_configured():
+            import asyncio
+            asyncio.create_task(send_simple_message(
+                f"Preparation approved: `{preparation_id}` for submission",
+                channel="review",
+            ))
+    except Exception:
+        pass
+
 
 def mark_preparation_denied(preparation_id: str, comment: str | None = None) -> None:
     execute(
@@ -1021,8 +1032,16 @@ def mark_preparation_denied(preparation_id: str, comment: str | None = None) -> 
         {"preparation_id": preparation_id, "comment": comment},
     )
 
-
-# TODO: Discord notification integration (Phase 4)
+    try:
+        from discord_bot import send_simple_message, is_discord_configured
+        if is_discord_configured():
+            import asyncio
+            asyncio.create_task(send_simple_message(
+                f"Preparation denied: `{preparation_id}` — {comment or 'No reason provided'}",
+                channel="review",
+            ))
+    except Exception:
+        pass
 
 
 # ─── Essay Rating ────────────────────────────────────────────────────────────
