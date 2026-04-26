@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
@@ -8,6 +10,11 @@ from urllib.parse import urlparse, urlunparse
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
+
+logger = logging.getLogger(__name__)
+
+_MAX_RETRIES = int(os.getenv("DB_MAX_RETRIES", "3"))
+_RETRY_DELAY = int(os.getenv("DB_RETRY_DELAY", "1"))
 
 
 _pool: psycopg2.pool.ThreadedConnectionPool | None = None
@@ -36,28 +43,52 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
 @contextmanager
 def get_conn():
     pool = _get_pool()
-    conn = pool.getconn()
-    conn.autocommit = True
-    try:
-        yield conn
-    finally:
-        pool.putconn(conn)
+    last_error = None
+    for attempt in range(_MAX_RETRIES):
+        try:
+            conn = pool.getconn()
+            conn.autocommit = True
+            try:
+                yield conn
+            finally:
+                pool.putconn(conn)
+            return
+        except psycopg2.OperationalError as e:
+            last_error = e
+            if attempt < _MAX_RETRIES - 1:
+                delay = _RETRY_DELAY * (2 ** attempt)
+                logger.warning(f"DB connection failed (attempt {attempt + 1}/{_MAX_RETRIES}), retrying in {delay}s: {e}")
+                time.sleep(delay)
+    logger.error(f"DB connection failed after {_MAX_RETRIES} attempts")
+    raise last_error
 
 
 @contextmanager
 def transaction():
     pool = _get_pool()
-    conn = pool.getconn()
-    conn.autocommit = False
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.autocommit = True
-        pool.putconn(conn)
+    last_error = None
+    for attempt in range(_MAX_RETRIES):
+        try:
+            conn = pool.getconn()
+            conn.autocommit = False
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.autocommit = True
+                pool.putconn(conn)
+            return
+        except psycopg2.OperationalError as e:
+            last_error = e
+            if attempt < _MAX_RETRIES - 1:
+                delay = _RETRY_DELAY * (2 ** attempt)
+                logger.warning(f"DB transaction connection failed (attempt {attempt + 1}/{_MAX_RETRIES}), retrying in {delay}s: {e}")
+                time.sleep(delay)
+    logger.error(f"DB transaction connection failed after {_MAX_RETRIES} attempts")
+    raise last_error
 
 
 def fetch_all(query: str, params: tuple | None = None):

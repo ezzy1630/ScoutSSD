@@ -15,6 +15,7 @@ import httpx
 
 from application_targets import classify_page, extract_application_link
 from application_prep import build_canonical_fields, summarize_preparation
+from statuses import PrepStatus
 from answer_bank import build_answer_bank
 from essay_engine import build_grounded_outline, compose_grounded_draft, score_source_overlap, truth_check_draft
 from fact_ledger import extract_fact_records
@@ -422,7 +423,7 @@ class SupervisorService:
                     import asyncio
                     asyncio.create_task(send_simple_message("\n".join(parts), channel="errors"))
             except Exception:
-                pass
+                logger.warning("Failed to send Discord stale/auth source notification", exc_info=True)
 
         return {
             "auth_blocked_sources": auth_blocked_sources,
@@ -537,9 +538,9 @@ class SupervisorService:
             if success:
                 db_execute(
                     """UPDATE application_preparations
-                       SET status = 'submitted', submitted_at = NOW(), updated_at = NOW()
-                       WHERE id = %s""",
-                    (preparation_id,),
+SET status = %s, submitted_at = NOW(), updated_at = NOW()
+WHERE id = %s""",
+                    (PrepStatus.SUBMITTED, preparation_id),
                 )
                 log_system_event(
                     "submission_succeeded",
@@ -549,9 +550,9 @@ class SupervisorService:
             else:
                 db_execute(
                     """UPDATE application_preparations
-                       SET status = 'submission_failed', blocker_reason = %s, updated_at = NOW()
-                       WHERE id = %s""",
-                    (details[:500] if details else "Unknown error", preparation_id),
+SET status = %s, blocker_reason = %s, updated_at = NOW()
+WHERE id = %s""",
+                    (PrepStatus.SUBMISSION_FAILED, details[:500] if details else "Unknown error", preparation_id),
                 )
                 log_system_event(
                     "submission_failed",
@@ -569,19 +570,19 @@ class SupervisorService:
         except Exception as exc:
             db_execute(
                 """UPDATE application_preparations
-                   SET status = 'submission_failed', blocker_reason = %s, updated_at = NOW()
-                   WHERE id = %s""",
-                (str(exc)[:500], preparation_id),
+SET status = %s, blocker_reason = %s, updated_at = NOW()
+WHERE id = %s""",
+                (PrepStatus.SUBMISSION_FAILED, str(exc)[:500], preparation_id),
             )
             log_system_event(
                 "submission_error",
                 f"Submission error for preparation {preparation_id}: {exc}",
                 {"preparation_id": preparation_id, "error": str(exc)},
             )
-            try:
-                await send_submission_result(preparation_id, False, str(exc))
-            except Exception:
-                pass
+        try:
+            await send_submission_result(preparation_id, False, str(exc))
+        except Exception:
+            logger.warning("Failed to send submission failure notification for %s", preparation_id, exc_info=True)
 
     async def prepare_scholarship(
         self,
@@ -597,14 +598,14 @@ class SupervisorService:
                 str(scholarship["id"]),
                 score=0.0,
                 reasons=qualification["reasons"] or ["Deadline passed: scholarship appears expired"],
-                status="expired",
-            )
-            return
+            status=PrepStatus.EXPIRED,
+        )
+        return
         update_scholarship_evaluation(
             str(scholarship["id"]),
             score=float(qualification["priority_score"]),
             reasons=qualification["reasons"] or ["Qualified by deterministic rules"],
-            status="scored",
+            status=PrepStatus.SCORED,
         )
 
         all_canonical_fields = build_canonical_fields(facts)
@@ -723,16 +724,16 @@ class SupervisorService:
         status = "qualified"
         if not qualification["eligible"]:
             blocker_reason = qualification["reasons"][0] if qualification["reasons"] else "Eligibility mismatch"
-            status = "blocked_action_needed"
-        elif summary["status"] == "ready_for_review":
-            status = "ready_for_review"
-        elif summary["status"] == "research_ready":
-            status = "research_ready"
-        elif summary["status"] == "blocked_action_needed":
+            status = PrepStatus.BLOCKED_ACTION_NEEDED
+        elif summary["status"] == PrepStatus.READY_FOR_REVIEW:
+            status = PrepStatus.READY_FOR_REVIEW
+        elif summary["status"] == PrepStatus.RESEARCH_READY:
+            status = PrepStatus.RESEARCH_READY
+        elif summary["status"] == PrepStatus.BLOCKED_ACTION_NEEDED:
             blocker_reason = ", ".join(summary["missing_requirements"]) or (
                 "Essay overlap too high" if overlap_result["blocked"] else str(url_verification.get("url_status"))
             )
-            status = "blocked_action_needed"
+            status = PrepStatus.BLOCKED_ACTION_NEEDED
 
         resolved_blocker_category = self._resolve_blocker_category(
             blocker_reason=blocker_reason,
@@ -795,7 +796,7 @@ class SupervisorService:
             scholarship_id=str(scholarship["id"]),
             preparation_id=preparation_id,
             phase=platform_step or None,
-            status="completed" if status in {"ready_for_review", "research_ready"} else "blocked",
+            status="completed" if status in {PrepStatus.READY_FOR_REVIEW, PrepStatus.RESEARCH_READY} else "blocked",
             current_url=str(
                 url_verification.get("verified_live_url")
                 or url_verification.get("application_url")
@@ -814,7 +815,7 @@ class SupervisorService:
         if draft_id:
             attach_draft_to_preparation(preparation_id, draft_id)
 
-        update_status = "draft_ready" if status == "ready_for_review" else "scored"
+        update_status = "draft_ready" if status == PrepStatus.READY_FOR_REVIEW else PrepStatus.SCORED
         update_scholarship_evaluation(
             str(scholarship["id"]),
             score=float(qualification["priority_score"]),
@@ -849,23 +850,22 @@ class SupervisorService:
             log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
 
         # ── Discord notification: send review embed for ready items, digest for others ──
-        if status in {"ready_for_review", "research_ready"}:
+        if status in {PrepStatus.READY_FOR_REVIEW, PrepStatus.RESEARCH_READY}:
             try:
                 from discord_bot import send_review_notification, is_discord_configured
                 if is_discord_configured():
                     await send_review_notification(preparation_id)
             except Exception:
-                pass
-        elif status == "qualified":
-            try:
+                logger.warning("Failed to send review notification for %s", preparation_id, exc_info=True)
+        elif status == "qualified":            try:
                 from discord_bot import send_simple_message, is_discord_configured
                 if is_discord_configured():
                     msg = f"Scholarship qualified: {scholarship.get('title', 'Unknown')} (score: {qualification['priority_score']:.1f})"
                     import asyncio
                     asyncio.create_task(send_simple_message(msg, channel="digest"))
             except Exception:
-                pass
-        elif status == "blocked_action_needed" and blocker_reason:
+                logger.warning("Failed to send qualified scholarship digest notification", exc_info=True)
+        elif status == PrepStatus.BLOCKED_ACTION_NEEDED and blocker_reason:
             try:
                 from discord_bot import send_simple_message, is_discord_configured
                 if is_discord_configured():
@@ -873,7 +873,7 @@ class SupervisorService:
                     import asyncio
                     asyncio.create_task(send_simple_message(msg, channel="errors"))
             except Exception:
-                pass
+                logger.warning("Failed to send blocked preparation notification", exc_info=True)
 
     async def verify_application_url(
         self,

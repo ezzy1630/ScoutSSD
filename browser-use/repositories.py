@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from db import execute, execute_values, fetch_all, fetch_one
 from session_store import derive_connection_status
+from statuses import PrepStatus
 
 
 def normalize_title(value: str | None) -> str:
@@ -264,7 +265,7 @@ def upsert_scholarships(items: Iterable[Dict[str, object]], source_name: str) ->
             deadline=deadline_value.isoformat() if deadline_value else None,
         )
         before = fetch_one("SELECT id FROM scholarships WHERE fingerprint = %s", (fingerprint,))
-        scholarship_status = "expired" if deadline_value and deadline_value < date.today() else "discovered"
+        scholarship_status = PrepStatus.EXPIRED if deadline_value and deadline_value < date.today() else PrepStatus.DISCOVERED
         execute(
             """
             INSERT INTO scholarships (
@@ -287,8 +288,8 @@ def upsert_scholarships(items: Iterable[Dict[str, object]], source_name: str) ->
                 word_limit = EXCLUDED.word_limit,
                 category = EXCLUDED.category,
                 status = CASE
-                    WHEN EXCLUDED.deadline IS NOT NULL AND EXCLUDED.deadline < CURRENT_DATE THEN 'expired'
-                    WHEN scholarships.status = 'expired' AND (EXCLUDED.deadline IS NULL OR EXCLUDED.deadline >= CURRENT_DATE) THEN 'discovered'
+        WHEN EXCLUDED.deadline IS NOT NULL AND EXCLUDED.deadline < CURRENT_DATE THEN %s
+        WHEN scholarships.status = %s AND (EXCLUDED.deadline IS NULL OR EXCLUDED.deadline >= CURRENT_DATE) THEN %s
                     ELSE scholarships.status
                 END,
                 url_status = CASE
@@ -297,24 +298,27 @@ def upsert_scholarships(items: Iterable[Dict[str, object]], source_name: str) ->
                 END,
                 updated_at = NOW()
             """,
-            (
-                fingerprint,
-                item.get("title", "Unknown"),
-                source_name,
-                item.get("source_url") or listing_url,
-                listing_url,
-                detail_url,
-                application_url,
-                item.get("amount"),
-                item.get("deadline"),
-                item.get("description"),
-                item.get("eligibility"),
-                item.get("essay_prompt"),
-                item.get("word_limit"),
-                item.get("category", "general"),
-                scholarship_status,
-                item.get("url_status", "candidate"),
-            ),
+        (
+            fingerprint,
+            item.get("title", "Unknown"),
+            source_name,
+            item.get("source_url") or listing_url,
+            listing_url,
+            detail_url,
+            application_url,
+            item.get("amount"),
+            item.get("deadline"),
+            item.get("description"),
+            item.get("eligibility"),
+            item.get("essay_prompt"),
+            item.get("word_limit"),
+            item.get("category", "general"),
+            scholarship_status,
+            item.get("url_status", "candidate"),
+            PrepStatus.EXPIRED,
+            PrepStatus.EXPIRED,
+            PrepStatus.DISCOVERED,
+        ),
         )
         if before is None:
             created += 1
@@ -386,13 +390,13 @@ def list_scholarships_for_processing(limit: int = 25) -> List[Dict[str, object]]
             SELECT s.*
             FROM scholarships s
             LEFT JOIN application_preparations ap ON ap.scholarship_id = s.id
-            WHERE s.status <> 'expired'
-              AND (s.deadline IS NULL OR s.deadline >= CURRENT_DATE)
-              AND (ap.id IS NULL OR ap.status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay'))
-            ORDER BY s.created_at DESC
-            LIMIT %s
-            """,
-            (limit,),
+        WHERE s.status <> %s
+        AND (s.deadline IS NULL OR s.deadline >= CURRENT_DATE)
+        AND (ap.id IS NULL OR ap.status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay'))
+        ORDER BY s.created_at DESC
+        LIMIT %s
+        """,
+        (PrepStatus.EXPIRED, limit),
         )
     ]
 
@@ -706,11 +710,11 @@ ELSE 70.0 END
                 s.eligibility
             FROM application_preparations ap
             JOIN scholarships s ON s.id = ap.scholarship_id
-            WHERE ap.status IN ('new','qualified','preparing_fields','preparing_essay')
-            ORDER BY ap.priority_score DESC, ap.updated_at ASC
-            LIMIT %s
-            """,
-            (limit,),
+        WHERE ap.status IN ('new','qualified',%s,%s)
+        ORDER BY ap.priority_score DESC, ap.updated_at ASC
+        LIMIT %s
+        """,
+        (PrepStatus.PREPARING_FIELDS, PrepStatus.PREPARING_ESSAY, limit),
         )
     ]
 
@@ -737,11 +741,11 @@ def list_approved_preparations(limit: int = 25) -> List[Dict[str, object]]:
                 s.eligibility
             FROM application_preparations ap
             JOIN scholarships s ON s.id = ap.scholarship_id
-            WHERE ap.status = 'approved_to_submit'
-            ORDER BY ap.priority_score DESC, ap.updated_at ASC
-            LIMIT %s
-            """,
-            (limit,),
+        WHERE ap.status = %s
+        ORDER BY ap.priority_score DESC, ap.updated_at ASC
+        LIMIT %s
+        """,
+        (PrepStatus.APPROVED_TO_SUBMIT, limit),
         )
     ]
 
@@ -757,7 +761,7 @@ def list_retryable_auth_preparations(connected_sources: List[str], limit: int = 
             SELECT ap.id AS preparation_id, ap.priority_score, s.source
             FROM application_preparations ap
             JOIN scholarships s ON s.id = ap.scholarship_id
-            WHERE ap.status = 'blocked_action_needed'
+            WHERE ap.status = %s
               AND s.source = ANY(%s)
               AND (
                 s.url_status = 'login_required'
@@ -769,8 +773,8 @@ def list_retryable_auth_preparations(connected_sources: List[str], limit: int = 
               )
             ORDER BY ap.priority_score DESC, ap.updated_at ASC
             LIMIT %s
-            """,
-            (connected_sources, limit),
+        """,
+        (PrepStatus.BLOCKED_ACTION_NEEDED, connected_sources, limit),
         )
     ]
 
@@ -944,11 +948,11 @@ def get_pending_reviews(limit: int = 20) -> List[Dict[str, object]]:
                 s.essay_prompt
             FROM application_preparations ap
             JOIN scholarships s ON s.id = ap.scholarship_id
-            WHERE ap.status IN ('ready_for_review', 'research_ready')
-            ORDER BY ap.priority_score DESC, ap.updated_at DESC
-            LIMIT %s
-            """,
-            (limit,),
+        WHERE ap.status IN (%s, %s)
+        ORDER BY ap.priority_score DESC, ap.updated_at DESC
+        LIMIT %s
+        """,
+        (PrepStatus.READY_FOR_REVIEW, PrepStatus.RESEARCH_READY, limit),
         )
     ]
 
@@ -978,10 +982,10 @@ def mark_preparation_approved(preparation_id: str, comment: str | None = None) -
     execute(
         """
         UPDATE application_preparations
-        SET status = 'approved_to_submit', updated_at = NOW()
+        SET status = %s, updated_at = NOW()
         WHERE id = %s
         """,
-        (preparation_id,),
+        (PrepStatus.APPROVED_TO_SUBMIT, preparation_id),
     )
     execute(
         """
@@ -1012,12 +1016,12 @@ def mark_preparation_denied(preparation_id: str, comment: str | None = None) -> 
     execute(
         """
         UPDATE application_preparations
-        SET status = 'blocked_action_needed',
+        SET status = %s,
             blocker_reason = %s,
             updated_at = NOW()
         WHERE id = %s
         """,
-        (comment or "Denied by user review", preparation_id),
+        (PrepStatus.BLOCKED_ACTION_NEEDED, comment or "Denied by user review", preparation_id),
     )
     execute(
         """
@@ -1107,21 +1111,21 @@ def mark_scholarship_expired(scholarship_id: str, reason: str = "Scholarship app
     execute(
         """
         UPDATE scholarships
-        SET status = 'expired', url_status = 'closed', updated_at = NOW()
+        SET status = %s, url_status = 'closed', updated_at = NOW()
         WHERE id = %s
         """,
-        (scholarship_id,),
+        (PrepStatus.EXPIRED, scholarship_id),
     )
     execute(
         """
         UPDATE application_preparations
-        SET status = 'blocked_action_needed',
+        SET status = %s,
             blocker_reason = %s,
             updated_at = NOW()
         WHERE scholarship_id = %s
-          AND status NOT IN ('submitted', 'failed')
+        AND status NOT IN ('submitted', 'failed')
         """,
-        (reason, scholarship_id),
+        (PrepStatus.BLOCKED_ACTION_NEEDED, reason, scholarship_id),
     )
 
 
@@ -1167,17 +1171,18 @@ def reconcile_approved_deliveries() -> int:
         """
         WITH updated AS (
             UPDATE application_preparations
-            SET status = 'approved_to_submit', updated_at = NOW()
-            WHERE id IN (
-                SELECT DISTINCT preparation_id
-                FROM telegram_notifications
-                WHERE status = 'approved'
-            )
-            AND status = 'ready_for_review'
+        SET status = %s, updated_at = NOW()
+        WHERE id IN (
+        SELECT DISTINCT preparation_id
+        FROM telegram_notifications
+        WHERE status = 'approved'
+        )
+        AND status = %s
             RETURNING id
         )
         SELECT COUNT(*) AS count FROM updated
-        """
+        """,
+        (PrepStatus.APPROVED_TO_SUBMIT, PrepStatus.READY_FOR_REVIEW),
     )
     count = int(row["count"]) if row else 0
     if count > 0:

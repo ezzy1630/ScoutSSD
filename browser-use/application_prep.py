@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List
 
+from statuses import PrepStatus
+
 
 CANONICAL_FIELDS = [
     "full_name",
@@ -176,24 +178,24 @@ def summarize_preparation(
     readiness_score = max(0, min(100 - len(missing) * 20 + (10 if screenshots else 0), 100))
     blocker_category = None
     if missing or overlap_blocked:
-        status = "blocked_action_needed"
+        status = PrepStatus.BLOCKED_ACTION_NEEDED
         blocker_category = "essay_overlap" if overlap_blocked else _classify_missing_blocker(missing)
     elif url_status in {"dead", "closed", "login_required"}:
-        status = "blocked_action_needed"
+        status = PrepStatus.BLOCKED_ACTION_NEEDED
         blocker_category = {
             "login_required": "auth_required",
             "dead": "verification_failed",
             "closed": "verification_failed",
         }.get(url_status)
     elif manual_review_required:
-        status = "blocked_action_needed"
+        status = PrepStatus.BLOCKED_ACTION_NEEDED
         blocker_category = "manual_review"
     elif verified_live_url and url_status == "verified":
-        status = "ready_for_review"
+        status = PrepStatus.READY_FOR_REVIEW
     else:
-        status = "research_ready"
+        status = PrepStatus.RESEARCH_READY
     approval_mode = None
-    if status == "ready_for_review":
+    if status == PrepStatus.READY_FOR_REVIEW:
         approval_mode = "individual" if requires_individual_review else "batch"
     return {
         "status": status,

@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from model_router import env_truthy
+from statuses import PrepStatus
 from db import fetch_one, get_conn
 from openclaw_bridge import openclaw_status_payload, require_openclaw_action_access
 from repositories import (
@@ -268,9 +269,8 @@ def _validate_preparation_id(preparation_id: str) -> bool:
 
 def _check_db_connection() -> str:
     try:
-        from db import get_conn
-        conn = get_conn()
-        conn.close()
+        from db import fetch_one
+        fetch_one("SELECT 1 AS ok")
         return "connected"
     except Exception:
         return "disconnected"
@@ -543,8 +543,8 @@ async def submit(req: SubmitRequest, request: Request):
                     json.dumps(result.get("metadata", {})),
                 ),
             )
-            if result.get("status") == "submitted":
-                cursor.execute("UPDATE scholarships SET status = 'submitted' WHERE id = %s", (req.scholarship_id,))
+    if result.get("status") == PrepStatus.SUBMITTED:
+        cursor.execute("UPDATE scholarships SET status = %s WHERE id = %s", (PrepStatus.SUBMITTED, req.scholarship_id))
                 cursor.execute(
                     """
                     INSERT INTO rate_limits (platform, submission_date, count)
@@ -581,7 +581,7 @@ async def review_approve(preparation_id: str, request: Request, req: ReviewActio
     if not prep:
         raise HTTPException(404, "Preparation not found")
     mark_preparation_approved(preparation_id, comment=req.comment if req else None)
-    return {"ok": True, "preparation_id": preparation_id, "status": "approved_to_submit"}
+    return {"ok": True, "preparation_id": preparation_id, "status": PrepStatus.APPROVED_TO_SUBMIT}
 
 
 @app.post("/review/{preparation_id}/deny")
@@ -593,7 +593,7 @@ async def review_deny(preparation_id: str, request: Request, req: ReviewActionRe
     if not prep:
         raise HTTPException(404, "Preparation not found")
     mark_preparation_denied(preparation_id, comment=req.comment if req else None)
-    return {"ok": True, "preparation_id": preparation_id, "status": "denied"}
+    return {"ok": True, "preparation_id": preparation_id, "status": PrepStatus.DENIED}
 
 
 @app.post("/api/preparations/{preparation_id}/approve")
@@ -623,19 +623,14 @@ async def submit_preparation(preparation_id: str):
     prep = fetch_preparation(preparation_id)
     if not prep:
         raise HTTPException(status_code=404, detail="Preparation not found")
-    if prep.get("status") != "approved_to_submit":
+    if prep.get("status") != PrepStatus.APPROVED_TO_SUBMIT:
         raise HTTPException(status_code=400, detail=f"Cannot submit preparation with status: {prep.get('status')}")
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE application_preparations SET status = 'queued_for_submission', updated_at = NOW() WHERE id = %s",
-                (preparation_id,),
-            )
-            conn.commit()
-    finally:
-        conn.close()
-    return {"status": "queued_for_submission", "preparation_id": preparation_id}
+    from db import execute as db_execute
+    db_execute(
+        "UPDATE application_preparations SET status = %s, updated_at = NOW() WHERE id = %s",
+        (PrepStatus.QUEUED_FOR_SUBMISSION, preparation_id),
+    )
+    return {"status": PrepStatus.QUEUED_FOR_SUBMISSION, "preparation_id": preparation_id}
 
 
 # ─── Essay Rating (item 9) ───────────────────────────────────────────────────
@@ -666,7 +661,7 @@ def _render_prep_card(prep: dict) -> str:
     current_url = _strip_tags(str(prep.get("current_url") or ""))
     screenshot_paths = prep.get("screenshot_paths") or []
     status = _strip_tags(str(prep.get("status") or ""))
-    submit_disabled = "disabled" if status != "approved_to_submit" else ""
+    submit_disabled = "disabled" if status != PrepStatus.APPROVED_TO_SUBMIT else ""
 
     amount_str = f"${amount:,.0f}" if isinstance(amount, (int, float)) else str(amount or "—")
     deadline_str = str(deadline) if deadline else "—"
@@ -786,8 +781,8 @@ async def ops_ui():
         cards_html = '<div class="empty">🎉 No preparations pending review right now.</div>'
 
     counts = fetch_supervisor_counts()
-    total_ready = counts.get("ready_for_review", 0)
-    total_research = counts.get("research_ready", 0)
+    total_ready = counts.get(PrepStatus.READY_FOR_REVIEW, 0)
+    total_research = counts.get(PrepStatus.RESEARCH_READY, 0)
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -855,10 +850,10 @@ async def delivery_callback(req: DeliveryCallbackRequest, request: Request):
 
     if req.action == "approve":
         mark_preparation_approved(req.preparation_id, comment=req.comment)
-        return {"ok": True, "preparation_id": req.preparation_id, "status": "approved_to_submit"}
+        return {"ok": True, "preparation_id": req.preparation_id, "status": PrepStatus.APPROVED_TO_SUBMIT}
     elif req.action == "deny":
         mark_preparation_denied(req.preparation_id, comment=req.comment)
-        return {"ok": True, "preparation_id": req.preparation_id, "status": "denied"}
+        return {"ok": True, "preparation_id": req.preparation_id, "status": PrepStatus.DENIED}
     else:
         raise HTTPException(400, f"Unknown action: {req.action!r}. Use 'approve' or 'deny'.")
 
