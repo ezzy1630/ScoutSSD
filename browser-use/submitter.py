@@ -1,4 +1,5 @@
 # browser-use/submitter.py
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,8 @@ from browser_runtime import build_browser_kwargs
 from model_router import browser_model_candidates, build_llm, env_truthy
 from runtime_paths import runtime_screenshot_dir
 from repositories import has_recent_submission, record_submission_audit_log
+
+logger = logging.getLogger(__name__)
 
 
 def _format_submission_packet(packet: dict) -> str:
@@ -205,6 +208,7 @@ def _get_submitter_llm(candidate: str | None = None):
         try:
             return build_llm(candidate_name, temperature=0)
         except Exception:
+            logger.warning("Failed to build submitter LLM from candidate %s", candidate_name, exc_info=True)
             continue
 
     raise RuntimeError(
@@ -329,7 +333,7 @@ async def run_submitter(
             await page.screenshot(path=str(screenshot_path))
             saved_path = str(screenshot_path)
         except Exception:
-            pass
+            logger.warning("Failed to capture final screenshot for %s", scholarship_id, exc_info=True)
 
         await browser.close()
 
@@ -367,10 +371,11 @@ async def run_submitter(
         }
 
     except Exception as e:
+        logger.error("Submitter failed for scholarship %s: %s", scholarship_id, e, exc_info=True)
         try:
             await browser.close()
         except Exception:
-            pass
+            logger.warning("Failed to close browser after submitter error for %s", scholarship_id, exc_info=True)
         return {
             "status": "failed",
             "error_message": str(e),

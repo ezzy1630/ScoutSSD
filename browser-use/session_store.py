@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 import os
 import secrets
 import subprocess
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from cryptography.fernet import Fernet
+
+logger = logging.getLogger(__name__)
 
 
 KEYCHAIN_SERVICE = "ScoutScholar Session Vault"
@@ -130,6 +133,7 @@ def load_saved_session(
     try:
         return store.load_session(source_name)
     except Exception:
+        logger.error("Failed to load saved session for %s", source_name, exc_info=True)
         return None
 
 
@@ -150,10 +154,10 @@ def load_encryption_key(platform_name: str | None = None) -> str:
         LINUX_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
         generated = SessionStore.generate_key().decode("utf-8")
         LINUX_KEY_PATH.write_text(generated)
-        try:
-            _set_windows_credential_password(account_name, generated)
-        except Exception:
-            pass
+    try:
+        _set_windows_credential_password(account_name, generated)
+    except Exception:
+        logger.warning("Failed to set Windows credential for session key", exc_info=True)
         return generated
 
     if normalized_platform == "darwin":
@@ -192,6 +196,7 @@ def _windows_credential_password(account_name: str) -> Optional[str]:
         )
         return completed.stdout.strip() or None
     except Exception:
+        logger.warning("Failed to read Windows credential for account %s", account_name, exc_info=True)
         return None
 
 
@@ -213,5 +218,4 @@ def _set_windows_credential_password(account_name: str, value: str) -> None:
             text=True,
         )
     except Exception:
-        # WSL/Linux users should provide SCOUTSCHOLAR_SESSION_KEY explicitly if they don't want the file fallback.
-        pass
+        logger.warning("Failed to set Windows credential password for account %s", account_name, exc_info=True)

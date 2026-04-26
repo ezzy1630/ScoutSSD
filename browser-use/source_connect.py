@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -9,6 +10,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 import shutil
+
+logger = logging.getLogger(__name__)
 
 from platform_host import chrome_profile_root
 from model_router import env_truthy
@@ -82,7 +85,7 @@ def chrome_is_running() -> bool:
         if completed.returncode == 0 and completed.stdout.strip():
             return True
     except Exception:
-        pass
+        logger.warning("Failed to check if Chrome is running via pgrep", exc_info=True)
     try:
         from platform_host import _is_wsl
         if _is_wsl():
@@ -94,7 +97,7 @@ def chrome_is_running() -> bool:
             )
             return completed.returncode == 0 and bool(completed.stdout.strip())
     except Exception:
-        pass
+        logger.warning("Failed to check if Chrome is running via PowerShell", exc_info=True)
     return False
 
 
@@ -301,26 +304,27 @@ async def run_interactive_source_connect(
             if page.url in {"", "about:blank"}:
                 await page.goto(str(connect_url), wait_until="domcontentloaded", timeout=30000)
 
-            for _ in range(300):
-                await asyncio.sleep(2)
-                try:
-                    state = await context.storage_state()
-                except Exception:
-                    break
-                if state_has_authenticated_session(source_name, state):
-                    best_state = state
-                    connected_at = datetime.now(timezone.utc).isoformat()
-                    if not session_saved:
-                        persist_connected_session(
-                            source_name,
-                            best_state,
-                            session_store,
-                            connected_at,
-                        )
-                        session_saved = True
-                        break
-                if not context.pages:
-                    break
+        for _ in range(300):
+            await asyncio.sleep(2)
+            try:
+                state = await context.storage_state()
+            except Exception:
+                logger.warning("Failed to get storage state during interactive connect for %s", source_name, exc_info=True)
+                break
+            if state_has_authenticated_session(source_name, state):
+                best_state = state
+                connected_at = datetime.now(timezone.utc).isoformat()
+                if not session_saved:
+                    persist_connected_session(
+                        source_name,
+                        best_state,
+                        session_store,
+                        connected_at,
+                    )
+                    session_saved = True
+                break
+            if not context.pages:
+                break
 
             finalize_connect_attempt(
                 source_name=source_name,
@@ -329,7 +333,8 @@ async def run_interactive_source_connect(
                 session_store=session_store,
                 connected_at=connected_at,
             )
-    except Exception as exc:  # pragma: no cover - runtime protection
+    except Exception as exc: # pragma: no cover - runtime protection
+        logger.error("Interactive connect failed for %s: %s", source_name, exc, exc_info=True)
         if best_state and not session_saved:
             persist_connected_session(
                 source_name,
@@ -349,4 +354,4 @@ async def run_interactive_source_connect(
             try:
                 await context.close()
             except Exception:
-                pass
+                logger.warning("Failed to close Playwright context for %s", source_name, exc_info=True)

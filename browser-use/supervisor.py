@@ -846,8 +846,8 @@ WHERE id = %s""",
                     f"Recommender row created for {scholarship['title']}",
                     {"scholarship_id": str(scholarship["id"])},
                 )
-        except Exception as exc:
-            log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
+            except Exception as exc:
+                log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
 
         # ── Discord notification: send review embed for ready items, digest for others ──
         if status in {PrepStatus.READY_FOR_REVIEW, PrepStatus.RESEARCH_READY}:
@@ -857,7 +857,8 @@ WHERE id = %s""",
                     await send_review_notification(preparation_id)
             except Exception:
                 logger.warning("Failed to send review notification for %s", preparation_id, exc_info=True)
-        elif status == "qualified":            try:
+        elif status == "qualified":
+            try:
                 from discord_bot import send_simple_message, is_discord_configured
                 if is_discord_configured():
                     msg = f"Scholarship qualified: {scholarship.get('title', 'Unknown')} (score: {qualification['priority_score']:.1f})"
@@ -990,6 +991,7 @@ WHERE id = %s""",
                         status = "candidate"
                         verified_live_url = None
         except Exception as exc:
+            logger.error("URL verification failed for scholarship %s: %s", scholarship_id, exc, exc_info=True)
             status = "candidate"
             error = str(exc)
 
@@ -1049,6 +1051,7 @@ WHERE id = %s""",
                             error = None
                             manual_handoff = not self._url_uses_source_session(outbound_final_url, source_name)
             except Exception as exc:
+                logger.warning("Authenticated page fetch failed for source %s: %s", source_name, exc, exc_info=True)
                 self._mark_source_session_failed(source_name, str(exc))
                 error = error or str(exc)
 

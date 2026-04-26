@@ -1,11 +1,14 @@
 # browser-use/scraper.py
 import asyncio
+import logging
 import os
 import json
 from pathlib import Path
 import re
 from urllib.parse import urljoin, urlparse
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from browser_runtime import build_browser_kwargs
 from model_router import browser_model_candidates, build_llm, env_truthy, model_provider_name, provider_api_key, provider_base_url
@@ -30,36 +33,38 @@ async def call_ai_cascade(prompt: str, max_tokens: int = 4096) -> str:
             gemini_key = provider_api_key(provider)
             if not gemini_key:
                 continue
-            try:
-                model = candidate.split("/", 1)[1]
-                async with httpx.AsyncClient(timeout=90) as client:
-                    resp = await client.post(
-                        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
-                        json={"contents": [{"parts": [{"text": prompt}]}]},
-                    )
-                    if resp.status_code == 200:
-                        return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            except Exception:
-                continue
+        try:
+            model = candidate.split("/", 1)[1]
+            async with httpx.AsyncClient(timeout=90) as client:
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
+                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                )
+                if resp.status_code == 200:
+                    return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception:
+            logger.warning("Gemini model %s failed in AI cascade", candidate, exc_info=True)
+            continue
         else:
             api_key = "not-needed" if provider == "mlx" else provider_api_key(provider)
             if provider != "mlx" and not api_key:
                 continue
-            try:
-                async with httpx.AsyncClient(timeout=120) as client:
-                    resp = await client.post(
-                        provider_base_url(provider).rstrip("/") + "/chat/completions",
-                        headers={"Authorization": f"Bearer {api_key}"} if provider != "mlx" else {},
-                        json={
-                            "model": candidate,
-                            "messages": messages,
-                            "max_tokens": max_tokens,
-                        },
-                    )
-                    if resp.status_code == 200:
-                        return resp.json()["choices"][0]["message"]["content"]
-            except Exception:
-                continue
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                resp = await client.post(
+                    provider_base_url(provider).rstrip("/") + "/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"} if provider != "mlx" else {},
+                    json={
+                        "model": candidate,
+                        "messages": messages,
+                        "max_tokens": max_tokens,
+                    },
+                )
+                if resp.status_code == 200:
+                    return resp.json()["choices"][0]["message"]["content"]
+        except Exception:
+            logger.warning("Model %s failed in AI cascade", candidate, exc_info=True)
+            continue
 
     return "[AI_UNAVAILABLE] All model tiers exhausted."
 
@@ -80,6 +85,7 @@ def _parse_ai_json(raw: str) -> list:
         result = json.loads(cleaned)
         return result if isinstance(result, list) else []
     except Exception:
+        logger.warning("Failed to parse AI JSON output", exc_info=True)
         return []
 
 
@@ -110,6 +116,7 @@ def _safe_json_loads(raw: str):
     try:
         return json.loads(raw)
     except Exception:
+        logger.warning("Failed to parse JSON from raw input", exc_info=True)
         return None
 
 
@@ -201,6 +208,7 @@ def _extract_json_ld_items(config: dict, html: str, *, max_items: int) -> list[d
     try:
         from bs4 import BeautifulSoup
     except Exception:
+        logger.error("Failed to import BeautifulSoup for JSON-LD extraction", exc_info=True)
         return []
 
     soup = BeautifulSoup(html, "html.parser")
@@ -235,6 +243,7 @@ def _extract_link_cluster_items(config: dict, html: str, *, max_items: int) -> l
     try:
         from bs4 import BeautifulSoup
     except Exception:
+        logger.error("Failed to import BeautifulSoup for link cluster extraction", exc_info=True)
         return []
 
     soup = BeautifulSoup(html, "html.parser")
@@ -318,6 +327,7 @@ async def _discover_sitemap_items(config: dict, *, max_items: int) -> list[dict]
                 try:
                     response = await client.get(sitemap_url)
                 except Exception:
+                    logger.warning("Failed to fetch sitemap %s", sitemap_url, exc_info=True)
                     continue
                 if response.status_code != 200:
                     continue
@@ -357,6 +367,7 @@ async def _discover_sitemap_items(config: dict, *, max_items: int) -> list[dict]
                         return items
             return items
     except Exception:
+        logger.error("Failed to discover sitemap items for %s", page_url, exc_info=True)
         return []
 
 
@@ -469,6 +480,7 @@ def _extract_scholarships360_items(config: dict, html: str, *, max_items: int) -
     try:
         from bs4 import BeautifulSoup
     except Exception:
+        logger.error("Failed to import BeautifulSoup for Scholarships360 extraction", exc_info=True)
         return []
 
     soup = BeautifulSoup(html, "html.parser")
@@ -518,6 +530,7 @@ def _extract_bold_items(config: dict, html: str, *, max_items: int) -> list[dict
     try:
         from bs4 import BeautifulSoup
     except Exception:
+        logger.error("Failed to import BeautifulSoup for Bold.org extraction", exc_info=True)
         return []
 
     soup = BeautifulSoup(html, "html.parser")
@@ -666,10 +679,11 @@ async def _http_scrape(config: dict, max_items: int, session_state: dict | None 
                 },
                 cookies=cookies,
             )
-            if resp.status_code != 200:
-                return []
-            html = resp.text
+        if resp.status_code != 200:
+            return []
+        html = resp.text
     except Exception:
+        logger.error("HTTP scrape failed for %s", url, exc_info=True)
         return []
 
     source_items = _extract_source_specific_items(config, html, max_items=max_items)
@@ -699,6 +713,7 @@ def _build_browser_llm():
         try:
             return build_llm(candidate, temperature=0)
         except Exception:
+            logger.warning("Failed to build browser LLM from candidate %s", candidate, exc_info=True)
             continue
 
     return None
@@ -743,7 +758,7 @@ async def _browser_use_scrape(config: dict, max_items: int) -> list:
                 items = _parse_ai_json(str(candidate))
 
     except Exception:
-        # Browser-Use failed — fall back to plain HTTP extraction
+        logger.warning("Browser-Use scrape failed for %s, falling back to HTTP", config.get("url"), exc_info=True)
         items = await _http_scrape(config, max_items)
 
     return [_normalize_item_urls(item, config) for item in items[:max_items]]
@@ -763,6 +778,7 @@ def _load_session_state(source_name: str) -> dict | None:
     try:
         return store.load_session(source_name)
     except Exception:
+        logger.error("Failed to load session state for %s", source_name, exc_info=True)
         return None
 
 
@@ -776,11 +792,12 @@ async def _playwright_scrape(config: dict, max_items: int, storage_state: dict |
             context = await browser.new_context(storage_state=storage_state) if storage_state else await browser.new_context()
             page = await context.new_page()
             await page.goto(config.get("url", ""), wait_until="domcontentloaded", timeout=45000)
-            await page.wait_for_timeout(2500)
-            html = await page.content()
-            await context.close()
-            await browser.close()
+        await page.wait_for_timeout(2500)
+        html = await page.content()
+        await context.close()
+        await browser.close()
     except Exception:
+        logger.error("Playwright scrape failed for %s", config.get("url"), exc_info=True)
         return []
 
     source_items = _extract_source_specific_items(config, html, max_items=max_items)
@@ -811,7 +828,7 @@ async def _run_browser_agent(*, task: str, llm, timeout_seconds: int):
         try:
             await browser.close()
         except Exception:
-            pass
+            logger.warning("Failed to close browser in agent runner", exc_info=True)
 
 
 # ─── Public entry point ───────────────────────────────────────────────────────
