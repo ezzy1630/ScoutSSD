@@ -1,0 +1,10 @@
+{
+    "name": "scholarshipowl",
+    "url": "https://www.scholarshipowl.com/scholarships/computer-science-scholarships",
+    "connect_url": "https://scholarshipowl.com/auth/login",
+    "scrape_instructions": "Extract all computer science and technology scholarship listings. Include title, amount, deadline, description, eligibility criteria, and application links. Include both merit-based and need-based scholarships.",
+    "schedule": "weekly",
+    "category": "cs_stem",
+    "scrape_method": "browser_use",
+    "login_required": true
+}

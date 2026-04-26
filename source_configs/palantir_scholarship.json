@@ -1,0 +1,9 @@
+{
+    "name": "palantir_scholarship",
+    "url": "https://www.palantir.com/careers/scholarship/",
+    "scrape_instructions": "Extract Palantir scholarship listings. Include title, amount, deadline, eligibility requirements, application URL, and program details. Focus on computer science and STEM scholarships.",
+    "schedule": "weekly",
+    "category": "stem_corporate",
+    "scrape_method": "browser_use",
+    "enabled": false
+}

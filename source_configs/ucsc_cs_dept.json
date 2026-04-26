@@ -1,0 +1,9 @@
+{
+    "name": "ucsc_cs_dept",
+    "url": "https://www.soe.ucsc.edu/academics/computer-science-major",
+    "scrape_instructions": "Extract all scholarship listings specific to UCSC Computer Science department. Include title, amount, deadline, eligibility requirements, and application procedures. Focus on departmental scholarships and awards.",
+    "schedule": "daily",
+    "category": "ucsc",
+    "enabled": false,
+    "scrape_method": "http"
+}

@@ -1,0 +1,10 @@
+{
+    "name": "scholarships360",
+    "url": "https://scholarships360.org/scholarships/computer-science-scholarships/",
+    "connect_url": "https://app.scholarships360.org/login",
+    "supports_auth": true,
+    "scrape_instructions": "Extract all CS and STEM scholarship listings. Include title, amount, deadline, description, eligibility, and any essay requirements. Focus on undergraduate scholarships.",
+    "schedule": "daily",
+    "category": "cs_stem",
+    "scrape_method": "http"
+}

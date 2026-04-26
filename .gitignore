@@ -1,0 +1,10 @@
+.env
+.docker-data/
+docker-data/
+node_modules/
+.next/
+__pycache__/
+*.pyc
+*.log
+mlx-models/*/
+.DS_Store

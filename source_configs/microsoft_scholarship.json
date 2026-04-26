@@ -1,0 +1,9 @@
+{
+    "name": "microsoft_scholarship",
+    "url": "https://careers.microsoft.com/students/scholarships",
+    "scrape_instructions": "Extract Microsoft scholarship listings. Include title, amount, deadline, eligibility requirements, application URL, and program details. Focus on computer science and technology scholarships.",
+    "schedule": "weekly",
+    "category": "stem_corporate",
+    "scrape_method": "browser_use",
+    "enabled": false
+}

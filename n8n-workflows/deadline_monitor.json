@@ -1,0 +1,94 @@
+{
+  "name": "deadline_monitor",
+  "nodes": [
+    {
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 */6 * * *" }]
+        }
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "query-deadlines",
+      "name": "Query Upcoming Deadlines",
+      "type": "n8n-nodes-base.postgres",
+      "position": [450, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT title, amount, deadline, status, source_url FROM scholarships WHERE deadline BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days' AND status NOT IN ('submitted','awarded','rejected','expired') ORDER BY deadline ASC"
+      },
+      "credentials": { "postgres": { "id": "scoutscholar-pg" } },
+      "typeVersion": 2
+    },
+    {
+      "id": "has-deadlines",
+      "name": "Any Upcoming?",
+      "type": "n8n-nodes-base.if",
+      "position": [650, 300],
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.title }}", "operation": "isNotEmpty" }]
+        }
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "build-alert",
+      "name": "Build Alert Text",
+      "type": "n8n-nodes-base.code",
+      "position": [850, 200],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst lines = items.map(i => {\n  const s = i.json;\n  const days = Math.ceil((new Date(s.deadline) - new Date()) / 86400000);\n  return `- **${s.title}** — $${s.amount || 'varies'} — Deadline: ${s.deadline} (${days}d) — Status: ${s.status}`;\n});\nconst block = `\\n## ⚠️ Deadline Alert — ${new Date().toISOString().split('T')[0]}\\n${lines.join('\\n')}\\n`;\nreturn [{ json: { alert_text: block, count: items.length } }];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "append-to-log",
+      "name": "Append to Daily Log",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.OBSIDIAN_API_URL || 'http://host.docker.internal:27123') + '/vault/04-System/daily-log.md' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OBSIDIAN_API_KEY }}" },
+            { "name": "Content-Type", "value": "text/markdown" }
+          ]
+        },
+        "sendBody": true,
+        "body": "={{ $json.alert_text }}"
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "no-deadlines",
+      "name": "No Upcoming Deadlines",
+      "type": "n8n-nodes-base.noOp",
+      "position": [850, 400],
+      "parameters": {},
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": { "main": [[{ "node": "Query Upcoming Deadlines", "type": "main", "index": 0 }]] },
+    "Query Upcoming Deadlines": { "main": [[{ "node": "Any Upcoming?", "type": "main", "index": 0 }]] },
+    "Any Upcoming?": {
+      "main": [
+        [{ "node": "Build Alert Text", "type": "main", "index": 0 }],
+        [{ "node": "No Upcoming Deadlines", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Alert Text": { "main": [[{ "node": "Append to Daily Log", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "tags": [{ "name": "scoutscholar" }]
+}

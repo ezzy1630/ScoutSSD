@@ -1,0 +1,86 @@
+{
+  "name": "weekly_digest",
+  "nodes": [
+    {
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * 0" }]
+        }
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "query-stats",
+      "name": "Query Weekly Stats",
+      "type": "n8n-nodes-base.postgres",
+      "position": [450, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT status, COUNT(*) as count, COALESCE(SUM(amount), 0) as total_amount FROM scholarships WHERE created_at >= NOW() - INTERVAL '7 days' GROUP BY status ORDER BY count DESC"
+      },
+      "credentials": { "postgres": { "id": "scoutscholar-pg" } },
+      "typeVersion": 2
+    },
+    {
+      "id": "query-total",
+      "name": "Query All-Time Totals",
+      "type": "n8n-nodes-base.postgres",
+      "position": [450, 500],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status = 'submitted') as submitted, COUNT(*) FILTER (WHERE status = 'awarded') as won, COALESCE(SUM(amount) FILTER (WHERE status = 'awarded'), 0) as won_amount FROM scholarships"
+      },
+      "credentials": { "postgres": { "id": "scoutscholar-pg" } },
+      "typeVersion": 2
+    },
+    {
+      "id": "build-digest",
+      "name": "Build Weekly Digest",
+      "type": "n8n-nodes-base.code",
+      "position": [650, 400],
+      "parameters": {
+        "jsCode": "const weekStats = $('Query Weekly Stats').all();\nconst totals = $('Query All-Time Totals').all()[0].json;\nconst today = new Date().toISOString().split('T')[0];\n\nconst weekLines = weekStats.map(i => `  - ${i.json.status}: ${i.json.count} ($${i.json.total_amount})`).join('\\n');\n\nconst digest = `\\n## 📊 Weekly Digest — ${today}\\n\\n**This week's pipeline activity:**\\n${weekLines}\\n\\n**All-time totals:**\\n  - Total found: ${totals.total}\\n  - Submitted: ${totals.submitted}\\n  - Won: ${totals.won} (total awarded: $${totals.won_amount})\\n`;\n\nreturn [{ json: { digest } }];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "write-digest",
+      "name": "Write to Daily Log",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.OBSIDIAN_API_URL || 'http://host.docker.internal:27123') + '/vault/04-System/daily-log.md' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OBSIDIAN_API_KEY }}" },
+            { "name": "Content-Type", "value": "text/markdown" }
+          ]
+        },
+        "sendBody": true,
+        "body": "={{ $json.digest }}"
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[
+        { "node": "Query Weekly Stats", "type": "main", "index": 0 },
+        { "node": "Query All-Time Totals", "type": "main", "index": 0 }
+      ]]
+    },
+    "Query Weekly Stats": { "main": [[{ "node": "Build Weekly Digest", "type": "main", "index": 0 }]] },
+    "Query All-Time Totals": { "main": [[{ "node": "Build Weekly Digest", "type": "main", "index": 0 }]] },
+    "Build Weekly Digest": { "main": [[{ "node": "Write to Daily Log", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "tags": [{ "name": "scoutscholar" }]
+}

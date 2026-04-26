@@ -1,0 +1,10 @@
+{
+    "name": "fastweb",
+    "url": "https://www.fastweb.com/directory/scholarships-for-computer-science-majors",
+    "connect_url": "https://www.fastweb.com/login",
+    "scrape_instructions": "Extract all computer science scholarship listings. Include title, amount, deadline, description, eligibility criteria, and application links.",
+    "schedule": "weekly",
+    "category": "cs_stem",
+    "scrape_method": "browser_use",
+    "login_required": true
+}

@@ -1,0 +1,9 @@
+{
+    "name": "swe_scholarships",
+    "url": "https://swe.org/scholarships/",
+    "scrape_instructions": "Extract all scholarship listings from Society of Women Engineers. Include title, amount, deadline, eligibility requirements, application URL, and program details. Focus on STEM scholarships for underrepresented groups.",
+    "schedule": "daily",
+    "category": "stem_organization",
+    "scrape_method": "http",
+    "enabled": false
+}

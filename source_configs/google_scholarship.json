@@ -1,0 +1,9 @@
+{
+    "name": "google_scholarship",
+    "url": "https://careers.google.com/scholarships/",
+    "scrape_instructions": "Extract Google scholarship listings. Include title, amount, deadline, eligibility requirements, application URL, and program details. Focus on computer science and engineering scholarships.",
+    "schedule": "weekly",
+    "category": "stem_corporate",
+    "scrape_method": "browser_use",
+    "enabled": false
+}

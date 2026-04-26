@@ -1,0 +1,8 @@
+{
+    "name": "ucsc_financial_aid",
+    "url": "https://financialaid.ucsc.edu/scholarships",
+    "scrape_instructions": "Extract all scholarship listings from UCSC Financial Aid. Include title, amount, deadline, eligibility requirements, and any essay prompts. Focus on CS and STEM scholarships.",
+    "schedule": "daily",
+    "category": "ucsc",
+    "scrape_method": "http"
+}

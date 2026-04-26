@@ -1,0 +1,149 @@
+{
+  "name": "voice_profiler",
+  "nodes": [
+    {
+      "id": "webhook-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [250, 300],
+      "parameters": {},
+      "typeVersion": 1
+    },
+    {
+      "id": "list-essays",
+      "name": "List Essays",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [450, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.OBSIDIAN_API_URL || 'http://host.docker.internal:27123') + '/vault/01-Essays/' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OBSIDIAN_API_KEY }}" }
+          ]
+        }
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "split-essays",
+      "name": "Split Essay Files",
+      "type": "n8n-nodes-base.splitOut",
+      "position": [650, 300],
+      "parameters": {
+        "fieldToSplitOut": "files"
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "read-essay",
+      "name": "Read Essay Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.OBSIDIAN_API_URL || 'http://host.docker.internal:27123') + '/vault/01-Essays/' + encodeURIComponent(typeof $json.files === 'string' ? $json.files : ($json.files.path || $json.files.name || '')) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OBSIDIAN_API_KEY }}" }
+          ]
+        }
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "aggregate-essays",
+      "name": "Aggregate All Essay Text",
+      "type": "n8n-nodes-base.code",
+      "position": [1050, 300],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst essays = items\n  .map(i => i.json.content || i.json.data || '')\n  .filter(t => t.length > 50)\n  .join('\\n\\n---ESSAY BREAK---\\n\\n');\nif (!essays) return [{ json: { error: 'No essays found in 01-Essays/ folder.' } }];\nreturn [{ json: { combined_essays: essays, essay_count: items.length } }];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "extract-voice",
+      "name": "Extract Voice Profile via GPT-4o",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1250, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "body": "={{ JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'system', content: 'You are an expert writing analyst. Analyze the provided essays and extract a detailed voice profile as JSON.' }, { role: 'user', content: 'Analyze these essays and return a JSON object with these fields: avg_sentence_length (number), vocabulary_complexity (low/medium/high), rhetorical_moves (array of strings), tone (string), common_themes (array of strings), structural_patterns (array of strings), stylistic_quirks (array of strings), example_phrases (array of 3-5 real phrases from the essays). Return ONLY the JSON, no explanation.\\n\\n' + $json.combined_essays.slice(0, 20000) }], max_tokens: 1500, temperature: 0 }) }}"
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "parse-voice",
+      "name": "Parse Voice Profile",
+      "type": "n8n-nodes-base.code",
+      "position": [1450, 300],
+      "parameters": {
+        "jsCode": "const item = $input.all()[0].json;\nlet profileText = '';\nif (item.choices && item.choices[0]) {\n  profileText = item.choices[0].message.content;\n} else {\n  return [{ json: { error: 'GPT-4o call failed', raw: JSON.stringify(item) } }];\n}\nconst cleaned = profileText.replace(/```json\\n?/g, '').replace(/```/g, '').trim();\ntry {\n  const profile = JSON.parse(cleaned);\n  profile._generated_at = new Date().toISOString();\n  profile._essay_count = $('Aggregate All Essay Text').item.json.essay_count;\n  return [{ json: { voice_profile: JSON.stringify(profile, null, 2) } }];\n} catch(e) {\n  return [{ json: { error: 'Failed to parse voice profile JSON', raw: profileText } }];\n}"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "save-voice-profile",
+      "name": "Save Voice Profile to Obsidian",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1650, 300],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ ($env.OBSIDIAN_API_URL || 'http://host.docker.internal:27123') + '/vault/03-VoiceProfile/voice-profile.json' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OBSIDIAN_API_KEY }}" },
+            { "name": "Content-Type", "value": "text/markdown" }
+          ]
+        },
+        "sendBody": true,
+        "body": "={{ $json.voice_profile }}"
+      },
+      "typeVersion": 4,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "type": "n8n-nodes-base.set",
+      "position": [1850, 300],
+      "parameters": {
+        "values": {
+          "string": [
+            { "name": "message", "value": "Voice profile saved to 03-VoiceProfile/voice-profile.json. Open it in Obsidian to review." }
+          ]
+        }
+      },
+      "typeVersion": 2
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "List Essays", "type": "main", "index": 0 }]] },
+    "List Essays": { "main": [[{ "node": "Split Essay Files", "type": "main", "index": 0 }]] },
+    "Split Essay Files": { "main": [[{ "node": "Read Essay Content", "type": "main", "index": 0 }]] },
+    "Read Essay Content": { "main": [[{ "node": "Aggregate All Essay Text", "type": "main", "index": 0 }]] },
+    "Aggregate All Essay Text": { "main": [[{ "node": "Extract Voice Profile via GPT-4o", "type": "main", "index": 0 }]] },
+    "Extract Voice Profile via GPT-4o": { "main": [[{ "node": "Parse Voice Profile", "type": "main", "index": 0 }]] },
+    "Parse Voice Profile": { "main": [[{ "node": "Save Voice Profile to Obsidian", "type": "main", "index": 0 }]] },
+    "Save Voice Profile to Obsidian": { "main": [[{ "node": "Done", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "tags": [{ "name": "scoutscholar" }]
+}

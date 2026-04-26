@@ -1,0 +1,10 @@
+{
+    "name": "bold_org",
+    "url": "https://bold.org/scholarships/computer-science-scholarships/",
+    "connect_url": "https://app.bold.org/login",
+    "supports_auth": true,
+    "scrape_instructions": "Extract all CS/STEM scholarship listings from Bold.org. Include title, amount, deadline, description, eligibility, and application URL. Filter for active scholarships only.",
+    "schedule": "daily",
+    "category": "cs_stem",
+    "scrape_method": "browser_use"
+}

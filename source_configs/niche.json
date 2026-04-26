@@ -1,0 +1,10 @@
+{
+    "name": "niche",
+    "url": "https://www.niche.com/colleges/scholarships/computer-science/",
+    "connect_url": "https://www.niche.com/account/login/",
+    "scrape_instructions": "Extract CS scholarship listings. Include title, amount, deadline, description, and eligibility. Include both merit and need-based scholarships.",
+    "schedule": "weekly",
+    "category": "cs_stem",
+    "scrape_method": "browser_use",
+    "login_required": true
+}
