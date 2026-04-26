@@ -16,6 +16,7 @@ from model_router import env_truthy
 from db import fetch_one, get_conn
 from openclaw_bridge import openclaw_status_payload, require_openclaw_action_access
 from repositories import (
+    fetch_preparation,
     fetch_submission_packet,
     fetch_supervisor_counts,
     get_pending_reviews,
@@ -448,6 +449,42 @@ async def review_deny(preparation_id: str, request: Request, req: ReviewActionRe
     return {"ok": True, "preparation_id": preparation_id, "status": "denied"}
 
 
+@app.post("/api/preparations/{preparation_id}/approve")
+async def approve_preparation(preparation_id: str, request: Request):
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    comment = body.get("comment", "Approved via dashboard")
+    mark_preparation_approved(preparation_id, comment)
+    return {"status": "approved", "preparation_id": preparation_id}
+
+
+@app.post("/api/preparations/{preparation_id}/deny")
+async def deny_preparation(preparation_id: str, request: Request):
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    comment = body.get("comment", "Denied via dashboard")
+    mark_preparation_denied(preparation_id, comment)
+    return {"status": "denied", "preparation_id": preparation_id}
+
+
+@app.post("/api/preparations/{preparation_id}/submit")
+async def submit_preparation(preparation_id: str):
+    prep = fetch_preparation(preparation_id)
+    if not prep:
+        raise HTTPException(status_code=404, detail="Preparation not found")
+    if prep.get("status") != "approved_to_submit":
+        raise HTTPException(status_code=400, detail=f"Cannot submit preparation with status: {prep.get('status')}")
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE application_preparations SET status = 'queued_for_submission', updated_at = NOW() WHERE id = %s",
+                (preparation_id,),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return {"status": "queued_for_submission", "preparation_id": preparation_id}
+
+
 # ─── Essay Rating (item 9) ───────────────────────────────────────────────────
 
 @app.post("/essay/{scholarship_id}/rate")
@@ -476,6 +513,7 @@ def _render_prep_card(prep: dict) -> str:
     current_url = str(prep.get("current_url") or "")
     screenshot_paths = prep.get("screenshot_paths") or []
     status = str(prep.get("status") or "")
+    submit_disabled = "disabled" if status != "approved_to_submit" else ""
 
     amount_str = f"${amount:,.0f}" if isinstance(amount, (int, float)) else str(amount or "—")
     deadline_str = str(deadline) if deadline else "—"
@@ -513,16 +551,13 @@ def _render_prep_card(prep: dict) -> str:
       {f'<div class="url"><a href="{current_url}" target="_blank">{current_url[:80]}…</a></div>' if current_url else ""}
       {screenshot_html}
       {essay_section}
-      <div class="actions">
-        <form method="POST" action="/review/{prep_id}/approve" style="display:inline">
-          <button class="btn btn-approve" type="submit">✅ Approve &amp; Queue</button>
-        </form>
-        <form method="POST" action="/review/{prep_id}/deny" style="display:inline">
-          <button class="btn btn-deny" type="submit">❌ Deny</button>
-        </form>
-      </div>
+        <div class="actions">
+        <button class="btn btn-approve" onclick="approvePrep('{prep_id}')">✅ Approve</button>
+        <button class="btn btn-deny" onclick="denyPrep('{prep_id}')">❌ Deny</button>
+        <button class="btn btn-submit" onclick="submitPrep('{prep_id}')" {submit_disabled}>🚀 Submit Application</button>
+        </div>
     </div>
-    """
+"""
 
 
 _OPS_UI_CSS = """
@@ -546,9 +581,40 @@ _OPS_UI_CSS = """
   .btn-approve { background: #166534; color: #dcfce7; }
   .btn-approve:hover { background: #15803d; }
   .btn-deny { background: #7f1d1d; color: #fee2e2; }
-  .btn-deny:hover { background: #991b1b; }
-  .empty { text-align: center; color: #475569; padding: 60px 0; font-size: 16px; }
+.btn-deny:hover { background: #991b1b; }
+.btn-submit { background: #166534; color: #dcfce7; }
+.btn-submit:hover { background: #15803d; }
+.btn-submit:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+.empty { text-align: center; color: #475569; padding: 60px 0; font-size: 16px; }
   .refresh { font-size: 12px; color: #475569; margin-left: 12px; }
+"""
+
+_OPS_UI_JS = """
+async function submitPrep(prepId) {
+    if (!confirm('Submit this application? This will trigger browser automation to fill and submit the form.')) return;
+    const resp = await fetch(`/api/preparations/${prepId}/submit`, {method: 'POST'});
+    const data = await resp.json();
+    if (data.status === 'queued_for_submission') { alert('Application queued for submission!'); location.reload(); }
+    else { alert('Error: ' + JSON.stringify(data)); }
+}
+async function approvePrep(prepId) {
+    const comment = prompt('Approval comment (optional):', 'Approved');
+    const resp = await fetch(`/api/preparations/${prepId}/approve`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({comment: comment || 'Approved via dashboard'})
+    });
+    const data = await resp.json();
+    if (data.status === 'approved') location.reload();
+}
+async function denyPrep(prepId) {
+    const comment = prompt('Denial reason:', 'Not qualified');
+    const resp = await fetch(`/api/preparations/${prepId}/deny`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({comment: comment || 'Denied via dashboard'})
+    });
+    const data = await resp.json();
+    if (data.status === 'denied') location.reload();
+}
 """
 
 
@@ -568,17 +634,18 @@ async def ops_ui():
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ScoutScholar — Review Queue</title>
-  <style>{_OPS_UI_CSS}</style>
-</head>
-<body>
-  <h1>ScoutScholar Review Queue</h1>
-  <p class="subtitle">
-    {total_ready} ready for review &nbsp;·&nbsp; {total_research} research ready
-    <a class="refresh" href="/ops/ui">↻ Refresh</a>
-  </p>
-  {cards_html}
-</body>
+        <title>ScoutScholar — Review Queue</title>
+        <style>{_OPS_UI_CSS}</style>
+    </head>
+    <body>
+        <h1>ScoutScholar Review Queue</h1>
+        <p class="subtitle">
+        {total_ready} ready for review &nbsp;·&nbsp; {total_research} research ready
+        <a class="refresh" href="/ops/ui">↻ Refresh</a>
+        </p>
+        {cards_html}
+    <script>{_OPS_UI_JS}</script>
+    </body>
 </html>"""
     return HTMLResponse(content=html)
 
@@ -593,13 +660,14 @@ async def ops_ui_detail(preparation_id: str):
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>ScoutScholar — Review: {prep.get("title", "")}</title>
-  <style>{_OPS_UI_CSS}</style>
-</head>
-<body>
-  <h1><a href="/ops/ui" style="color:#38bdf8;text-decoration:none">← Review Queue</a></h1>
-  {card}
-</body>
+        <title>ScoutScholar — Review: {prep.get("title", "")}</title>
+        <style>{_OPS_UI_CSS}</style>
+    </head>
+    <body>
+        <h1><a href="/ops/ui" style="color:#38bdf8;text-decoration:none">← Review Queue</a></h1>
+        {card}
+    <script>{_OPS_UI_JS}</script>
+    </body>
 </html>"""
     return HTMLResponse(content=html)
 

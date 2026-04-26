@@ -209,3 +209,39 @@ def test_openclaw_actions_require_build_mode(monkeypatch):
         response = client.post("/openclaw/actions/run-supervisor-tick")
 
     assert response.status_code == 503
+
+
+def test_approve_endpoint_exists(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "apply_schema", lambda: None)
+    monkeypatch.setattr(main, "mark_preparation_approved", lambda *a, **k: None)
+
+    with TestClient(main.app) as client:
+        resp = client.post("/api/preparations/test-id/approve", json={"comment": "test"})
+
+    assert resp.status_code != 404
+
+
+def test_deny_endpoint_exists(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "apply_schema", lambda: None)
+    monkeypatch.setattr(main, "mark_preparation_denied", lambda *a, **k: None)
+
+    with TestClient(main.app) as client:
+        resp = client.post("/api/preparations/test-id/deny", json={"comment": "test"})
+
+    assert resp.status_code != 404
+
+
+def test_submit_endpoint_exists(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "apply_schema", lambda: None)
+    monkeypatch.setattr(main, "fetch_preparation", lambda pid: None)
+
+    with TestClient(main.app) as client:
+        resp = client.post("/api/preparations/test-id/submit")
+
+    assert resp.status_code != 404
