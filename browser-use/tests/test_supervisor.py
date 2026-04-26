@@ -1106,6 +1106,12 @@ def test_prepare_scholarship_uses_resolved_application_url_for_current_url(monke
     assert captured["current_url"] == "https://app.scholarships360.org/dashboard/scholarships/dan-herbatschek-scholarship"
 
 
+def test_fetch_fact_map_is_imported():
+    import supervisor
+    from repositories import fetch_fact_map
+    assert fetch_fact_map is not None
+
+
 def test_prepare_scholarship_preserves_non_auth_blocker_category(tmp_path: Path):
     from supervisor import SupervisorService
 
