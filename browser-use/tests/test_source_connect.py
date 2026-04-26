@@ -236,6 +236,26 @@ def test_bootstrap_profile_from_chrome_refuses_while_chrome_is_running(monkeypat
         raise AssertionError("Expected RuntimeError when Chrome is running")
 
 
+def test_chrome_is_running_wsl_fallback(monkeypatch):
+    from unittest.mock import MagicMock
+
+    calls = {"count": 0}
+
+    def fake_run(cmd, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return MagicMock(returncode=1, stdout="")
+        return MagicMock(returncode=0, stdout="chrome.exe\n")
+
+    monkeypatch.setattr("source_connect.subprocess.run", fake_run)
+    monkeypatch.setattr("source_connect._is_wsl", lambda: True)
+
+    from source_connect import chrome_is_running
+
+    result = chrome_is_running()
+    assert result is True
+
+
 def test_detect_chrome_profile_root_for_windows(monkeypatch):
     from platform_host import chrome_profile_root
 

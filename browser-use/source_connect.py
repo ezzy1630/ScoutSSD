@@ -79,9 +79,23 @@ def chrome_is_running() -> bool:
             capture_output=True,
             text=True,
         )
+        if completed.returncode == 0 and completed.stdout.strip():
+            return True
     except Exception:
-        return False
-    return completed.returncode == 0 and bool(completed.stdout.strip())
+        pass
+    try:
+        from platform_host import _is_wsl
+        if _is_wsl():
+            completed = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", "Get-Process -Name chrome -ErrorAction SilentlyContinue"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            return completed.returncode == 0 and bool(completed.stdout.strip())
+    except Exception:
+        pass
+    return False
 
 
 def _chrome_profile_dir(chrome_root: Path | None = None, profile_name: str | None = None) -> Path | None:
