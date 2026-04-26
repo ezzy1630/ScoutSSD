@@ -25,6 +25,7 @@ from repositories import (
     get_source_success_rates,
     increment_preparation_retry,
     list_answer_bank,
+    list_approved_preparations,
     list_blocked_preparations,
     list_pending_preparations,
     list_retryable_auth_preparations,
@@ -33,6 +34,7 @@ from repositories import (
     list_scholarships_for_processing,
     list_source_configs,
     log_system_event,
+    mark_preparation_approved,
     mark_scholarship_expired,
     record_browser_run,
     record_source_run,
@@ -54,9 +56,18 @@ from session_store import load_saved_session
 
 
 def select_next_action(state: Dict[str, object]) -> Dict[str, object]:
+    approved_preparations = sorted(
+        state.get("approved_preparations", []),
+        key=lambda item: item.get("priority_score", 0), # type: ignore[union-attr]
+        reverse=True,
+    )
+    if approved_preparations:
+        preparation = approved_preparations[0]
+        return {"type": "submit", "preparation_id": preparation["preparation_id"], "scholarship": preparation["scholarship"]}
+
     auth_retry_preparations = sorted(
         state.get("auth_retry_preparations", []),
-        key=lambda item: item.get("priority_score", 0),  # type: ignore[union-attr]
+        key=lambda item: item.get("priority_score", 0), # type: ignore[union-attr]
         reverse=True,
     )
     if auth_retry_preparations:
@@ -65,7 +76,7 @@ def select_next_action(state: Dict[str, object]) -> Dict[str, object]:
 
     stale_sources = sorted(
         state.get("stale_sources", []),
-        key=lambda item: item.get("yield_score", 0),  # type: ignore[union-attr]
+        key=lambda item: item.get("yield_score", 0), # type: ignore[union-attr]
         reverse=True,
     )
     if stale_sources:
@@ -74,11 +85,20 @@ def select_next_action(state: Dict[str, object]) -> Dict[str, object]:
 
     pending_preparations = sorted(
         state.get("pending_preparations", []),
-        key=lambda item: item.get("priority_score", 0),  # type: ignore[union-attr]
+        key=lambda item: item.get("priority_score", 0), # type: ignore[union-attr]
         reverse=True,
     )
     if pending_preparations:
         preparation = pending_preparations[0]
+        priority_score = float(preparation.get("priority_score", 0))
+        essay_quality_score = float(preparation.get("essay_quality_score", 0))
+        if priority_score >= 90 and essay_quality_score >= 80:
+            mark_preparation_approved(
+                preparation["preparation_id"],
+                comment="Auto-approved: priority_score >= 90 and essay_quality_score >= 80",
+            )
+            scholarship = preparation.get("scholarship", {})
+            return {"type": "submit", "preparation_id": preparation["preparation_id"], "scholarship": scholarship}
         return {"type": "prepare_application", "preparation_id": preparation["preparation_id"]}
 
     return {"type": "idle"}
@@ -221,6 +241,11 @@ class SupervisorService:
             await self.discover_source(str(action["source"]))
         elif action["type"] == "prepare_application":
             await self.refresh_preparation(str(action["preparation_id"]))
+        elif action["type"] == "submit":
+            await self.submit_application(
+                str(action["preparation_id"]),
+                action["scholarship"],
+            )
 
         await self.process_scholarships(limit=3)
         return action
@@ -314,11 +339,55 @@ class SupervisorService:
                     }
                 )
 
+        approved_rows = list_approved_preparations()
+        approved_preparations = []
+        for row in approved_rows:
+            scholarship = {
+                "id": row.get("scholarship_id"),
+                "title": row.get("title"),
+                "source": row.get("source"),
+                "source_url": row.get("source_url"),
+                "application_url": row.get("application_url"),
+                "verified_live_url": row.get("verified_live_url"),
+                "amount": row.get("amount"),
+                "deadline": row.get("deadline"),
+                "essay_prompt": row.get("essay_prompt"),
+                "eligibility": row.get("eligibility"),
+            }
+            approved_preparations.append({
+                "preparation_id": row["preparation_id"],
+                "priority_score": row.get("priority_score", 0),
+                "scholarship": scholarship,
+            })
+
+        pending_rows = list_pending_preparations()
+        pending_preparations = []
+        for row in pending_rows:
+            scholarship = {
+                "id": row.get("scholarship_id"),
+                "title": row.get("title"),
+                "source": row.get("source"),
+                "source_url": row.get("source_url"),
+                "application_url": row.get("application_url"),
+                "verified_live_url": row.get("verified_live_url"),
+                "amount": row.get("amount"),
+                "deadline": row.get("deadline"),
+                "essay_prompt": row.get("essay_prompt"),
+                "eligibility": row.get("eligibility"),
+            }
+            pending_preparations.append({
+                "preparation_id": row["preparation_id"],
+                "priority_score": row.get("priority_score", 0),
+                "essay_quality_score": row.get("essay_quality_score", 0),
+                "scholarship": scholarship,
+            })
+
         return {
             "auth_blocked_sources": auth_blocked_sources,
             "stale_sources": stale_sources,
+            "approved_preparations": approved_preparations,
             "auth_retry_preparations": list_retryable_auth_preparations(connected_sources),
-            "pending_preparations": list_pending_preparations(),
+            "pending_preparations": pending_preparations,
             "blocked_preparations": list_blocked_preparations(),
             "qualified_scholarships": list_scholarships_for_processing(limit=10),
         }
@@ -408,6 +477,69 @@ class SupervisorService:
             list_answer_bank(),
             get_source_success_rates(),
         )
+
+    async def submit_application(self, preparation_id: str, scholarship: Dict[str, object]) -> None:
+        from form_submitter import browser_use_submit
+        from discord_bot import send_submission_result
+        from db import execute as db_execute
+
+        log_system_event(
+            "submission_started",
+            f"Starting submission for preparation {preparation_id}",
+            {"preparation_id": preparation_id, "scholarship_id": str(scholarship.get("id", ""))},
+        )
+        try:
+            result = await browser_use_submit(preparation_id, scholarship)
+            success = result.get("success", False)
+            details = result.get("details", "")
+            if success:
+                db_execute(
+                    """UPDATE application_preparations
+                       SET status = 'submitted', submitted_at = NOW(), updated_at = NOW()
+                       WHERE id = %s""",
+                    (preparation_id,),
+                )
+                log_system_event(
+                    "submission_succeeded",
+                    f"Submission succeeded for preparation {preparation_id}",
+                    {"preparation_id": preparation_id, "details": details},
+                )
+            else:
+                db_execute(
+                    """UPDATE application_preparations
+                       SET status = 'submission_failed', blocker_reason = %s, updated_at = NOW()
+                       WHERE id = %s""",
+                    (details[:500] if details else "Unknown error", preparation_id),
+                )
+                log_system_event(
+                    "submission_failed",
+                    f"Submission failed for preparation {preparation_id}",
+                    {"preparation_id": preparation_id, "details": details},
+                )
+            try:
+                await send_submission_result(preparation_id, success, details)
+            except Exception as notify_exc:
+                log_system_event(
+                    "submission_notification_error",
+                    f"Failed to send submission notification: {notify_exc}",
+                    {"preparation_id": preparation_id},
+                )
+        except Exception as exc:
+            db_execute(
+                """UPDATE application_preparations
+                   SET status = 'submission_failed', blocker_reason = %s, updated_at = NOW()
+                   WHERE id = %s""",
+                (str(exc)[:500], preparation_id),
+            )
+            log_system_event(
+                "submission_error",
+                f"Submission error for preparation {preparation_id}: {exc}",
+                {"preparation_id": preparation_id, "error": str(exc)},
+            )
+            try:
+                await send_submission_result(preparation_id, False, str(exc))
+            except Exception:
+                pass
 
     async def prepare_scholarship(
         self,

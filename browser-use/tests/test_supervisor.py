@@ -7,6 +7,7 @@ def test_select_next_action_prefers_stale_high_value_source():
     from supervisor import select_next_action
 
     state = {
+        "approved_preparations": [],
         "stale_sources": [
             {"source": "fastweb", "yield_score": 90},
             {"source": "niche", "yield_score": 20},
@@ -26,8 +27,9 @@ def test_select_next_action_prefers_preparation_when_discovery_is_fresh():
     from supervisor import select_next_action
 
     state = {
+        "approved_preparations": [],
         "stale_sources": [],
-        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88}],
+        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88, "essay_quality_score": 70, "scholarship": {}}],
         "blocked_preparations": [],
         "qualified_scholarships": [],
     }
@@ -42,9 +44,10 @@ def test_select_next_action_retries_auth_unblocked_preparations_before_discovery
     from supervisor import select_next_action
 
     state = {
+        "approved_preparations": [],
         "stale_sources": [{"source": "scholarships360", "yield_score": 90}],
         "auth_retry_preparations": [{"preparation_id": "prep-auth-1", "priority_score": 99}],
-        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88}],
+        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88, "essay_quality_score": 70, "scholarship": {}}],
         "blocked_preparations": [],
         "qualified_scholarships": [],
     }
@@ -59,6 +62,7 @@ def test_select_next_action_does_not_retry_blocked_items_first():
     from supervisor import select_next_action
 
     state = {
+        "approved_preparations": [],
         "stale_sources": [],
         "pending_preparations": [],
         "blocked_preparations": [{"preparation_id": "blocked-1", "blocker": "email_verification"}],
@@ -74,9 +78,10 @@ def test_select_next_action_prefers_available_work_even_when_a_source_needs_logi
     from supervisor import select_next_action
 
     state = {
+        "approved_preparations": [],
         "auth_blocked_sources": [{"source": "fastweb"}],
         "stale_sources": [{"source": "scholarships360", "yield_score": 90}],
-        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88}],
+        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88, "essay_quality_score": 70, "scholarship": {}}],
         "blocked_preparations": [],
         "qualified_scholarships": [],
     }
@@ -146,6 +151,7 @@ def test_inspect_state_skips_login_blocked_source_without_stopping_public_source
     )
     monkeypatch.setattr("supervisor.source_last_run", lambda source_name: None)
     monkeypatch.setattr("supervisor.list_pending_preparations", lambda: [])
+    monkeypatch.setattr("supervisor.list_approved_preparations", lambda: [])
     monkeypatch.setattr("supervisor.list_retryable_auth_preparations", lambda connected_sources, limit=25: [])
     monkeypatch.setattr("supervisor.list_blocked_preparations", lambda: [])
     monkeypatch.setattr("supervisor.list_scholarships_for_processing", lambda limit=10: [])
@@ -178,6 +184,7 @@ def test_inspect_state_requeues_auth_blocked_preparations_when_source_is_connect
     )
     monkeypatch.setattr("supervisor.source_last_run", lambda source_name: {"last_scraped_at": datetime.now(timezone.utc)})
     monkeypatch.setattr("supervisor.list_pending_preparations", lambda: [])
+    monkeypatch.setattr("supervisor.list_approved_preparations", lambda: [])
     monkeypatch.setattr(
         "supervisor.list_retryable_auth_preparations",
         lambda connected_sources, limit=25: [{"preparation_id": "prep-auth", "priority_score": 77}] if connected_sources == ["scholarships360"] else [],
@@ -249,6 +256,7 @@ def test_run_tick_continues_public_work_while_fastweb_needs_login(monkeypatch, t
         "inspect_state",
         lambda: {
             "auth_blocked_sources": [{"source": "fastweb", "status": "never_connected"}],
+            "approved_preparations": [],
             "stale_sources": [{"source": "scholarships360", "yield_score": 90}],
             "pending_preparations": [],
             "blocked_preparations": [],
@@ -290,6 +298,7 @@ def test_run_tick_logs_source_auth_wait_once_per_blocked_state(monkeypatch, tmp_
         "inspect_state",
         lambda: {
             "auth_blocked_sources": [{"source": "fastweb", "status": "never_connected"}],
+            "approved_preparations": [],
             "stale_sources": [],
             "pending_preparations": [],
             "blocked_preparations": [],
@@ -1133,3 +1142,109 @@ def test_prepare_scholarship_preserves_non_auth_blocker_category(tmp_path: Path)
     )
 
     assert normalized == "eligibility"
+
+
+def test_select_next_action_prioritizes_submit_over_discovery():
+    from supervisor import select_next_action
+
+    scholarship = {"id": "sch-1", "title": "Test Scholarship", "source": "fastweb"}
+    state = {
+        "approved_preparations": [
+            {"preparation_id": "prep-approved-1", "priority_score": 92, "scholarship": scholarship},
+        ],
+        "stale_sources": [{"source": "scholarships360", "yield_score": 90}],
+        "pending_preparations": [{"preparation_id": "prep-1", "priority_score": 88, "essay_quality_score": 70, "scholarship": {}}],
+        "blocked_preparations": [],
+        "qualified_scholarships": [],
+    }
+
+    action = select_next_action(state)
+
+    assert action["type"] == "submit"
+    assert action["preparation_id"] == "prep-approved-1"
+    assert action["scholarship"] == scholarship
+
+
+def test_select_next_action_submit_highest_priority_approved():
+    from supervisor import select_next_action
+
+    scholarship_high = {"id": "sch-high", "title": "High Priority", "source": "bold_org"}
+    scholarship_low = {"id": "sch-low", "title": "Low Priority", "source": "fastweb"}
+    state = {
+        "approved_preparations": [
+            {"preparation_id": "prep-low", "priority_score": 70, "scholarship": scholarship_low},
+            {"preparation_id": "prep-high", "priority_score": 95, "scholarship": scholarship_high},
+        ],
+        "stale_sources": [],
+        "pending_preparations": [],
+        "blocked_preparations": [],
+        "qualified_scholarships": [],
+    }
+
+    action = select_next_action(state)
+
+    assert action["type"] == "submit"
+    assert action["preparation_id"] == "prep-high"
+
+
+def test_select_next_action_auto_approves_high_priority_preparation(monkeypatch):
+    from supervisor import select_next_action
+
+    approved_ids = []
+    monkeypatch.setattr("supervisor.mark_preparation_approved", lambda pid, comment=None: approved_ids.append(pid))
+
+    scholarship = {"id": "sch-auto", "title": "Auto-Approve Scholarship", "source": "fastweb"}
+    state = {
+        "approved_preparations": [],
+        "stale_sources": [],
+        "pending_preparations": [
+            {"preparation_id": "prep-auto-1", "priority_score": 95, "essay_quality_score": 85, "scholarship": scholarship},
+        ],
+        "blocked_preparations": [],
+        "qualified_scholarships": [],
+    }
+
+    action = select_next_action(state)
+
+    assert action["type"] == "submit"
+    assert action["preparation_id"] == "prep-auto-1"
+    assert approved_ids == ["prep-auto-1"]
+
+
+def test_select_next_action_does_not_auto_approve_below_threshold():
+    from supervisor import select_next_action
+
+    scholarship = {"id": "sch-no-auto", "title": "No Auto", "source": "fastweb"}
+    state = {
+        "approved_preparations": [],
+        "stale_sources": [],
+        "pending_preparations": [
+            {"preparation_id": "prep-no-auto", "priority_score": 88, "essay_quality_score": 85, "scholarship": scholarship},
+        ],
+        "blocked_preparations": [],
+        "qualified_scholarships": [],
+    }
+
+    action = select_next_action(state)
+
+    assert action["type"] == "prepare_application"
+    assert action["preparation_id"] == "prep-no-auto"
+
+
+def test_select_next_action_does_not_auto_approve_low_essay_quality():
+    from supervisor import select_next_action
+
+    scholarship = {"id": "sch-low-essay", "title": "Low Essay", "source": "fastweb"}
+    state = {
+        "approved_preparations": [],
+        "stale_sources": [],
+        "pending_preparations": [
+            {"preparation_id": "prep-low-essay", "priority_score": 95, "essay_quality_score": 75, "scholarship": scholarship},
+        ],
+        "blocked_preparations": [],
+        "qualified_scholarships": [],
+    }
+
+    action = select_next_action(state)
+
+    assert action["type"] == "prepare_application"

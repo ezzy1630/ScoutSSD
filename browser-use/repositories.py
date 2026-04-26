@@ -681,10 +681,64 @@ def list_pending_preparations(limit: int = 25) -> List[Dict[str, object]]:
         dict(row)
         for row in fetch_all(
             """
-            SELECT id AS preparation_id, priority_score, status
-            FROM application_preparations
-            WHERE status IN ('new','qualified','preparing_fields','preparing_essay')
-            ORDER BY priority_score DESC, updated_at ASC
+            SELECT
+                ap.id AS preparation_id,
+                ap.priority_score,
+                ap.status,
+                ap.essay_status,
+                COALESCE(
+                    (SELECT AVG(era.rating) FROM essay_ratings era
+                     JOIN drafts d ON d.id = ap.essay_draft_id
+                     WHERE era.draft_id = d.id),
+                    CASE WHEN ap.essay_status = 'grounded_ready' THEN 85.0
+                         WHEN ap.essay_status = 'needs_revision' THEN 50.0
+                         ELSE 70.0 END
+                ) AS essay_quality_score,
+                s.id AS scholarship_id,
+                s.title,
+                s.source,
+                s.source_url,
+                s.application_url,
+                s.verified_live_url,
+                s.amount,
+                s.deadline,
+                s.essay_prompt,
+                s.eligibility
+            FROM application_preparations ap
+            JOIN scholarships s ON s.id = ap.scholarship_id
+            WHERE ap.status IN ('new','qualified','preparing_fields','preparing_essay')
+            ORDER BY ap.priority_score DESC, ap.updated_at ASC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+    ]
+
+
+def list_approved_preparations(limit: int = 25) -> List[Dict[str, object]]:
+    return [
+        dict(row)
+        for row in fetch_all(
+            """
+            SELECT
+                ap.id AS preparation_id,
+                ap.priority_score,
+                ap.status,
+                ap.essay_status,
+                s.id AS scholarship_id,
+                s.title,
+                s.source,
+                s.source_url,
+                s.application_url,
+                s.verified_live_url,
+                s.amount,
+                s.deadline,
+                s.essay_prompt,
+                s.eligibility
+            FROM application_preparations ap
+            JOIN scholarships s ON s.id = ap.scholarship_id
+            WHERE ap.status = 'approved_to_submit'
+            ORDER BY ap.priority_score DESC, ap.updated_at ASC
             LIMIT %s
             """,
             (limit,),
