@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
-from typing import Dict, List
+from typing import Dict, List, Optional
 from urllib.parse import urlparse
 
 
@@ -143,8 +143,8 @@ def _essay_efficiency_bonus(scholarship: Dict[str, object]) -> float:
 
     word_limit = scholarship.get("word_limit")
     amount = float(scholarship.get("amount") or 0)
-    if word_limit and float(word_limit) > 0:
-        ratio = amount / float(word_limit)  # $/word
+    if word_limit is not None and float(word_limit) > 0:
+        ratio = amount / float(word_limit)
         return min(15.0, ratio * 10.0)
 
     return 0.0
@@ -162,6 +162,64 @@ def _source_success_bonus(scholarship: Dict[str, object], success_rates: Dict[st
     return round(-5.0 + rate * 15.0, 1)
 
 
+def assign_tier(score: float) -> str:
+    if score >= 80:
+        return "high"
+    elif score >= 50:
+        return "medium"
+    else:
+        return "low"
+
+
+def check_eligibility(scholarship: Dict[str, object], profile: Dict[str, object]) -> Dict[str, object]:
+    reasons: List[str] = []
+    warnings: List[str] = []
+
+    gpa_required = scholarship.get("minimum_gpa")
+    if gpa_required is not None and profile.get("gpa") is not None:
+        try:
+            if float(profile["gpa"]) < float(gpa_required):
+                reasons.append(f"GPA {profile['gpa']} below minimum {gpa_required}")
+        except (ValueError, TypeError):
+            warnings.append(
+                f"Could not compare GPA values: profile={profile.get('gpa')}, required={gpa_required}"
+            )
+
+    enrollment = scholarship.get("enrollment_status")
+    if enrollment and profile.get("enrollment_status"):
+        if str(enrollment).lower() != str(profile["enrollment_status"]).lower():
+            reasons.append(
+                f"Enrollment status mismatch: need {enrollment}, have {profile['enrollment_status']}"
+            )
+
+    citizenship = scholarship.get("citizenship_requirement")
+    if citizenship and profile.get("citizenship_status"):
+        allowed = [c.strip().lower() for c in str(citizenship).split(",")]
+        if str(profile["citizenship_status"]).lower() not in allowed and "any" not in allowed:
+            reasons.append(
+                f"Citizenship requirement not met: need {citizenship}, have {profile['citizenship_status']}"
+            )
+
+    state = scholarship.get("state_residency")
+    if state and profile.get("state"):
+        allowed_states = [s.strip().lower() for s in str(state).split(",")]
+        if str(profile["state"]).lower() not in allowed_states and "all" not in allowed_states:
+            warnings.append(f"State residency: need {state}, have {profile['state']}")
+
+    field_of_study = scholarship.get("field_of_study")
+    if field_of_study and profile.get("major"):
+        allowed_fields = [f.strip().lower() for f in str(field_of_study).split(",")]
+        major_lower = str(profile["major"]).lower()
+        if not any(f in major_lower or major_lower in f for f in allowed_fields) and "any" not in allowed_fields:
+            warnings.append(f"Field of study: scholarship requires {field_of_study}, major is {profile['major']}")
+
+    return {
+        "eligible": len(reasons) == 0,
+        "reasons": reasons,
+        "warnings": warnings,
+    }
+
+
 def qualify_scholarship(
     scholarship: Dict[str, object],
     facts: Dict[str, object],
@@ -170,6 +228,11 @@ def qualify_scholarship(
     reasons: List[str] = []
     eligible = True
     needs_review = False
+
+    eligibility_check = check_eligibility(scholarship, facts)
+    reasons.extend(eligibility_check["reasons"])
+    if not eligibility_check["eligible"]:
+        eligible = False
 
     haystack = _text(
         scholarship.get("title"),
@@ -202,10 +265,29 @@ def qualify_scholarship(
         needs_review = True
         reasons.append("Eligibility text missing; requires review")
 
-    days_until_deadline = _days_until(scholarship.get("deadline"))  # type: ignore[arg-type]
+    days_until_deadline = _days_until(scholarship.get("deadline")) # type: ignore[arg-type]
     if days_until_deadline is not None and days_until_deadline < 0:
         eligible = False
         reasons.append("Deadline passed: scholarship appears expired")
+
+    if not eligible:
+        return {
+            "eligible": False,
+            "needs_review": needs_review,
+            "reasons": reasons,
+            "priority_score": 0.0,
+            "tier": "ineligible",
+            "days_until_deadline": days_until_deadline,
+            "scoring_breakdown": {
+                "amount_points": 0.0,
+                "fit_bonus": 0.0,
+                "urgency": 0.0,
+                "trust_bonus": 0.0,
+                "essay_efficiency": 0.0,
+                "source_bonus": 0.0,
+                "effort_minutes": 0.0,
+            },
+        }
 
     amount = float(scholarship.get("amount") or 0)
     fit_bonus = _fit_bonus(scholarship)
@@ -216,16 +298,13 @@ def qualify_scholarship(
     amount_points = min(45.0, (amount / 1000.0) * 5.0)
     effort_minutes = _estimated_effort_minutes(scholarship)
     value_points = amount_points + fit_bonus + urgency + trust_bonus + essay_efficiency + source_bonus
-    priority_score = max(0.0, min(100.0, (value_points * 10.0) / effort_minutes))
 
-    # Tier: essay-free scholarships auto-promote one tier
-    has_essay = bool(scholarship.get("essay_prompt"))
-    if priority_score >= 70:
-        tier = "tier_a" if not has_essay else "tier_b"
-    elif priority_score >= 45:
-        tier = "tier_a" if not has_essay else "tier_b"
+    if effort_minutes == 0:
+        priority_score = 0.0
     else:
-        tier = "tier_b" if not has_essay else "tier_c"
+        priority_score = max(0.0, min(100.0, (value_points * 10.0) / effort_minutes))
+
+    tier = assign_tier(priority_score)
 
     return {
         "eligible": eligible,

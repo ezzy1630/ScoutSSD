@@ -25,7 +25,7 @@ def test_qualifies_good_fit_cs_scholarship():
 
     assert result["eligible"] is True
     assert result["needs_review"] is False
-    assert result["tier"] in {"tier_a", "tier_b", "tier_c"}
+    assert result["tier"] in {"high", "medium", "low"}
     assert result["priority_score"] > 0
 
 
@@ -90,7 +90,7 @@ def test_verified_real_target_outranks_unverified_aggregator_directory_lead():
         {
             "title": "University Foundation STEM Scholarship",
             "amount": 1000,
-            "deadline": "2026-04-15",
+            "deadline": "2027-04-15",
             "eligibility": "Undergraduate students studying computer science or STEM.",
             "essay_prompt": None,
             "source": "scholarships360",
@@ -103,7 +103,7 @@ def test_verified_real_target_outranks_unverified_aggregator_directory_lead():
         {
             "title": "Directory Lead",
             "amount": 1000,
-            "deadline": "2026-04-15",
+            "deadline": "2027-04-15",
             "eligibility": "Undergraduate students studying computer science or STEM.",
             "essay_prompt": None,
             "source": "scholarships360",
@@ -123,7 +123,7 @@ def test_login_required_aggregator_pages_take_a_priority_penalty():
         {
             "title": "Aggregator Login Gate",
             "amount": 1000,
-            "deadline": "2026-04-15",
+            "deadline": "2027-04-15",
             "eligibility": "Undergraduate students studying computer science or STEM.",
             "essay_prompt": None,
             "source": "bold_org",
@@ -135,7 +135,7 @@ def test_login_required_aggregator_pages_take_a_priority_penalty():
         {
             "title": "Verified Application",
             "amount": 1000,
-            "deadline": "2026-04-15",
+            "deadline": "2027-04-15",
             "eligibility": "Undergraduate students studying computer science or STEM.",
             "essay_prompt": None,
             "source": "bold_org",
@@ -175,7 +175,7 @@ def test_no_essay_verified_targets_score_higher_than_essay_or_login_heavy_items(
     base = {
         "title": "Comparable Scholarship",
         "amount": 2500,
-        "deadline": "2026-04-15",
+        "deadline": "2027-04-15",
         "eligibility": "Undergraduate students studying computer science or STEM.",
         "source": "bold_org",
     }
@@ -212,3 +212,130 @@ def test_past_deadline_marks_scholarship_ineligible():
 
     assert result["eligible"] is False
     assert any("deadline" in reason.lower() or "expired" in reason.lower() for reason in result["reasons"])
+
+
+# ── New tests for assign_tier and check_eligibility ──────────
+
+
+def test_assign_tier_high():
+    from qualification import assign_tier
+
+    assert assign_tier(85) == "high"
+
+
+def test_assign_tier_medium():
+    from qualification import assign_tier
+
+    assert assign_tier(65) == "medium"
+
+
+def test_assign_tier_low():
+    from qualification import assign_tier
+
+    assert assign_tier(30) == "low"
+
+
+def test_assign_tier_boundary():
+    from qualification import assign_tier
+
+    assert assign_tier(80) == "high"
+    assert assign_tier(50) == "medium"
+    assert assign_tier(0) == "low"
+
+
+def test_check_eligibility_gpa_too_low():
+    from qualification import check_eligibility
+
+    scholarship = {"minimum_gpa": 3.5}
+    profile = {"gpa": 3.0}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is False
+    assert any("GPA" in r for r in result["reasons"])
+
+
+def test_check_eligibility_gpa_met():
+    from qualification import check_eligibility
+
+    scholarship = {"minimum_gpa": 3.0}
+    profile = {"gpa": 3.5}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is True
+
+
+def test_check_eligibility_no_requirements():
+    from qualification import check_eligibility
+
+    result = check_eligibility({}, {})
+    assert result["eligible"] is True
+    assert result["reasons"] == []
+
+
+def test_check_eligibility_citizenship():
+    from qualification import check_eligibility
+
+    scholarship = {"citizenship_requirement": "us citizen,permanent resident"}
+    profile = {"citizenship_status": "us citizen"}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is True
+
+
+def test_check_eligibility_citizenship_denied():
+    from qualification import check_eligibility
+
+    scholarship = {"citizenship_requirement": "us citizen"}
+    profile = {"citizenship_status": "international"}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is False
+
+
+def test_check_eligibility_enrollment_mismatch():
+    from qualification import check_eligibility
+
+    scholarship = {"enrollment_status": "full-time"}
+    profile = {"enrollment_status": "part-time"}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is False
+    assert any("enrollment" in r.lower() for r in result["reasons"])
+
+
+def test_check_eligibility_citizenship_any():
+    from qualification import check_eligibility
+
+    scholarship = {"citizenship_requirement": "any"}
+    profile = {"citizenship_status": "international"}
+    result = check_eligibility(scholarship, profile)
+    assert result["eligible"] is True
+
+
+def test_ineligible_scholarship_gets_ineligible_tier_and_zero_score():
+    from qualification import qualify_scholarship
+
+    scholarship = {
+        "title": "Women in STEM",
+        "amount": 1000,
+        "deadline": "2026-05-01",
+        "eligibility": "For women only.",
+        "source": "bold_org",
+    }
+    result = qualify_scholarship(scholarship, _student_facts())
+    assert result["eligible"] is False
+    assert result["tier"] == "ineligible"
+    assert result["priority_score"] == 0.0
+
+
+def test_eligible_scholarship_uses_assign_tier():
+    from qualification import qualify_scholarship, assign_tier
+
+    scholarship = {
+        "title": "CS Scholarship",
+        "amount": 5000,
+        "deadline": "2026-08-01",
+        "eligibility": "Undergraduate students studying computer science or STEM.",
+        "essay_prompt": None,
+        "source": "foundation",
+        "verified_live_url": "https://university.edu/apply",
+        "url_status": "verified",
+    }
+    result = qualify_scholarship(scholarship, _student_facts())
+    assert result["eligible"] is True
+    assert result["tier"] == assign_tier(result["priority_score"])
