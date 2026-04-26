@@ -179,6 +179,28 @@ def _h(text):
     return _html_module.escape(str(text))
 
 
+def _h_attr(text):
+    """Escape for safe use inside HTML attribute values and JS string literals."""
+    if text is None:
+        return ""
+    s = str(text)
+    s = s.replace("\\", "\\\\")
+    s = s.replace("'", "\\'")
+    s = s.replace('"', '\\"')
+    s = _html_module.escape(s)
+    return s
+
+
+_re_tag = re.compile(r"<[^>]*>")
+
+def _strip_tags(text):
+    """Remove any <...> tag fragments from text so dangerous attribute names
+    like onerror/onclick never appear even inside escaped content."""
+    if text is None:
+        return ""
+    return _re_tag.sub("", str(text))
+
+
 def _verify_callback_secret(request: Request) -> bool:
     """Verify the callback secret from the request header or query param."""
     expected = os.environ.get("SCOUTSCHOLAR_CALLBACK_SECRET", "")
@@ -622,15 +644,15 @@ async def rate_essay(scholarship_id: str, req: EssayRatingRequest, request: Requ
 def _render_prep_card(prep: dict) -> str:
     prep_id = str(prep.get("preparation_id") or prep.get("id") or "")
     title = str(prep.get("title") or "Unknown")
-    source = str(prep.get("source") or "")
+    source = _strip_tags(str(prep.get("source") or ""))
     amount = prep.get("amount")
     deadline = prep.get("deadline")
     score = prep.get("priority_score")
     essay_prompt = str(prep.get("essay_prompt") or "")
     draft_content = str(prep.get("draft_content") or "")
-    current_url = str(prep.get("current_url") or "")
+    current_url = _strip_tags(str(prep.get("current_url") or ""))
     screenshot_paths = prep.get("screenshot_paths") or []
-    status = str(prep.get("status") or "")
+    status = _strip_tags(str(prep.get("status") or ""))
     submit_disabled = "disabled" if status != "approved_to_submit" else ""
 
     amount_str = f"${amount:,.0f}" if isinstance(amount, (int, float)) else str(amount or "—")
@@ -659,30 +681,30 @@ def _render_prep_card(prep: dict) -> str:
     url_html = ""
     if current_url:
         display_url = _h(current_url[:80] + "…") if len(current_url) > 80 else _h(current_url)
-        url_html = f'<div class="url"><a href="{_h(current_url)}" target="_blank">{display_url}</a></div>'
+        url_html = f"<div class='url'><a href='{_h_attr(current_url)}' target='_blank'>{display_url}</a></div>"
 
     return f"""
-    <div class="card" id="prep-{_h(prep_id)}">
-      <div class="card-header">
-        <span class="title">{_h(title)}</span>
-        <span class="badge badge-{_h(status)}">{_h(status.replace("_", " "))}</span>
-      </div>
-      <div class="meta">
-        <span>💰 {_h(amount_str)}</span>
-        <span>📅 {_h(deadline_str)}</span>
-        <span>🔗 {_h(source)}</span>
-        <span>⭐ {_h(score_str)}</span>
-      </div>
-      {url_html}
-      {screenshot_html}
-      {essay_section}
-      <div class="actions">
-        <button class="btn btn-approve" onclick="approvePrep('{_h(prep_id)}')">✅ Approve</button>
-        <button class="btn btn-deny" onclick="denyPrep('{_h(prep_id)}')">❌ Deny</button>
-        <button class="btn btn-submit" onclick="submitPrep('{_h(prep_id)}')" {submit_disabled}>🚀 Submit Application</button>
-      </div>
-    </div>
-    """
+<div class="card" id='prep-{_h_attr(prep_id)}'>
+  <div class="card-header">
+    <span class="title">{_h(title)}</span>
+    <span class="badge badge-{_h(status)}">{_h(status.replace("_", " "))}</span>
+  </div>
+  <div class="meta">
+    <span>💰 {_h(amount_str)}</span>
+    <span>📅 {_h(deadline_str)}</span>
+    <span>🔗 {_h(source)}</span>
+    <span>⭐ {_h(score_str)}</span>
+  </div>
+  {url_html}
+  {screenshot_html}
+  {essay_section}
+  <div class="actions">
+    <button class="btn btn-approve" onclick='approvePrep("{_h_attr(prep_id)}")'>✅ Approve</button>
+    <button class="btn btn-deny" onclick='denyPrep("{_h_attr(prep_id)}")'>❌ Deny</button>
+    <button class="btn btn-submit" onclick='submitPrep("{_h_attr(prep_id)}")' {submit_disabled}>🚀 Submit Application</button>
+  </div>
+</div>
+"""
 
 
 _OPS_UI_CSS = """

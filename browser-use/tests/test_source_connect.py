@@ -248,7 +248,7 @@ def test_chrome_is_running_wsl_fallback(monkeypatch):
         return MagicMock(returncode=0, stdout="chrome.exe\n")
 
     monkeypatch.setattr("source_connect.subprocess.run", fake_run)
-    monkeypatch.setattr("source_connect._is_wsl", lambda: True)
+    monkeypatch.setattr("platform_host._is_wsl", lambda: True)
 
     from source_connect import chrome_is_running
 
