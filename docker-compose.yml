@@ -19,73 +19,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  # ─── n8n ───────────────────────────────────────────────────
-  n8n:
-    image: n8nio/n8n:2.2.6
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      # Database
-      DB_TYPE: postgresdb
-      DB_POSTGRESDB_HOST: postgres
-      DB_POSTGRESDB_PORT: 5432
-      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-scoutscholar}
-      DB_POSTGRESDB_USER: ${POSTGRES_USER:-scoutscholar}
-      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-scoutscholar_dev_change_me}
-      # n8n config
-      N8N_PORT: ${N8N_PORT:-5678}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change_me_to_random_32_char_string}
-      N8N_BASIC_AUTH_ACTIVE: ${N8N_BASIC_AUTH_ACTIVE:-true}
-      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER:-admin}
-      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:-change_me}
-      # Allow workflows to access $env.* variables (required for API keys, URLs, etc.)
-      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      GENERIC_TIMEZONE: America/Los_Angeles
-      # AI keys — passed to all workflow HTTP Request nodes via $env.*
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_FLASH_LITE_MODEL: ${GEMINI_FLASH_LITE_MODEL:-gemini-2.5-flash-lite-preview}
-      GEMINI_FLASH_MODEL: ${GEMINI_FLASH_MODEL:-gemini-2.5-flash-preview}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-deepseek/deepseek-r1:free}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      BROWSER_USE_API_KEY: ${BROWSER_USE_API_KEY:-}
-      # Local model (host.docker.internal → host machine)
-      MLX_MODEL_SERVER_URL: ${MLX_MODEL_SERVER_URL:-http://host.docker.internal:8080/v1/chat/completions}
-      MLX_MODEL_NAME: ${MLX_MODEL_NAME:-mlx-community/phi-4-4bit}
-      MODEL_PROVIDER: ${MODEL_PROVIDER:-modelstudio}
-      MODELSTUDIO_API_KEY: ${MODELSTUDIO_API_KEY:-}
-      MODELSTUDIO_BASE_URL: ${MODELSTUDIO_BASE_URL:-https://api.modelstudio.ai/v1}
-      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
-      MINIMAX_BASE_URL: ${MINIMAX_BASE_URL:-https://api.minimax.chat/v1}
-      SCOUTSCHOLAR_LOCAL_LLM_ENABLED: ${SCOUTSCHOLAR_LOCAL_LLM_ENABLED:-true}
-      SCOUTSCHOLAR_BROWSER_USE_CLOUD: ${SCOUTSCHOLAR_BROWSER_USE_CLOUD:-false}
-      SCOUTSCHOLAR_BROWSER_CDP_URL: ${SCOUTSCHOLAR_BROWSER_CDP_URL:-}
-      SCOUTSCHOLAR_OPERATOR_TOKEN: ${SCOUTSCHOLAR_OPERATOR_TOKEN:-}
-      SCOUTSCHOLAR_TIME_ZONE: ${SCOUTSCHOLAR_TIME_ZONE:-America/Los_Angeles}
-      # Browser-Use: always :8000 (internal container port — NOT the host mapping)
-      BROWSER_USE_URL: http://browser-use:8000
-      # Obsidian: http + port 27123
-      OBSIDIAN_API_URL: ${OBSIDIAN_API_URL:-http://host.docker.internal:27123}
-      OBSIDIAN_API_KEY: ${OBSIDIAN_API_KEY:-}
-      OBSIDIAN_VAULT_PATH: ${OBSIDIAN_VAULT_PATH:-/obsidian-vault}
-      # Safety limits
-      MAX_DAILY_SUBMISSIONS: ${MAX_DAILY_SUBMISSIONS:-8}
-      MIN_SUBMISSION_GAP_HOURS: ${MIN_SUBMISSION_GAP_HOURS:-4}
-      AUTO_SUBMIT_ENABLED: ${AUTO_SUBMIT_ENABLED:-false}
-    ports:
-      - "${N8N_PORT:-5678}:5678"
-    volumes:
-      - ./docker-data/n8n:/home/node/.n8n
-      - ./n8n-workflows:/workflows:ro
-      - ./obsidian-vault:/obsidian-vault:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
-  # ─── Browser-Use Service ───────────────────────────────────
+# ─── Browser-Use Service ───────────────────────────────────
   browser-use:
     build:
       context: ./browser-use
