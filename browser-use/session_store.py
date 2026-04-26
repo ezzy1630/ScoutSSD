@@ -30,8 +30,10 @@ def derive_connection_status(connection: Dict[str, object] | None, *, now: datet
         return "connecting"
     if last_error:
         return "reauth_required"
-    if expires_at and isinstance(expires_at, datetime) and expires_at <= reference_now:
-        return "expired"
+    if expires_at:
+        expires_dt = expires_at if isinstance(expires_at, datetime) else datetime.fromisoformat(str(expires_at)).replace(tzinfo=timezone.utc) if str(expires_at) else None
+        if expires_dt and expires_dt <= reference_now:
+            return "expired"
     return status
 
 
@@ -143,8 +145,15 @@ def load_encryption_key(platform_name: str | None = None) -> str:
         existing = _windows_credential_password(account_name)
         if existing:
             return existing
+        if LINUX_KEY_PATH.exists():
+            return LINUX_KEY_PATH.read_text().strip()
+        LINUX_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
         generated = SessionStore.generate_key().decode("utf-8")
-        _set_windows_credential_password(account_name, generated)
+        LINUX_KEY_PATH.write_text(generated)
+        try:
+            _set_windows_credential_password(account_name, generated)
+        except Exception:
+            pass
         return generated
 
     if normalized_platform == "darwin":

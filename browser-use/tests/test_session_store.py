@@ -95,3 +95,18 @@ def test_load_session_key_prefers_explicit_env(monkeypatch):
     monkeypatch.setenv("SCOUTSCHOLAR_SESSION_KEY", "test-key")
 
     assert load_encryption_key() == "test-key"
+
+
+def test_load_encryption_key_persists_to_file_on_windows(tmp_path, monkeypatch):
+    monkeypatch.delenv("SCOUTSCHOLAR_SESSION_KEY", raising=False)
+    monkeypatch.setattr("session_store._windows_credential_password", lambda _: None)
+    monkeypatch.setattr("session_store._set_windows_credential_password", lambda _a, _v: None)
+    key_file = tmp_path / "session.key"
+    monkeypatch.setattr("session_store.LINUX_KEY_PATH", key_file)
+
+    from session_store import load_encryption_key
+
+    key1 = load_encryption_key("win32")
+    key2 = load_encryption_key("win32")
+    assert key1 == key2, "Key should be stable across calls when persisted to file"
+    assert key_file.exists(), "Key file should be written"
