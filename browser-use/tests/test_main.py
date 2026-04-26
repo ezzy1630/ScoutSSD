@@ -244,4 +244,83 @@ def test_submit_endpoint_exists(monkeypatch):
     with TestClient(main.app) as client:
         resp = client.post("/api/preparations/test-id/submit")
 
-    assert resp.status_code != 404
+        assert resp.status_code != 404
+
+
+def test_html_escape_helper():
+    from main import _h
+
+    assert _h("<script>alert('xss')</script>") == "&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;"
+    assert _h(None) == ""
+    assert _h(42) == "42"
+
+
+def test_render_prep_card_escapes_user_data():
+    from main import _render_prep_card
+
+    card = _render_prep_card({
+        "preparation_id": 'xss";alert(1)//',
+        "title": "<script>alert('title')</script>",
+        "source": "<img src=x onerror=alert(1)>",
+        "status": "ready_for_review<script>",
+        "amount": 5000,
+        "deadline": "2025-12-31",
+        "priority_score": 8.5,
+        "essay_prompt": "<b>Prompt</b><script>alert(1)</script>",
+        "draft_content": "<script>steal()</script> essay text",
+        "current_url": 'https://evil.com" onclick="alert(1)',
+    })
+
+    assert "<script>" not in card
+    assert "<img" not in card
+    assert "onerror=" not in card
+    assert 'onclick="' not in card
+    assert "&lt;script&gt;" in card
+    assert "&quot;" in card
+
+
+def test_verify_callback_secret_allows_when_no_secret_configured(monkeypatch):
+    from main import _verify_callback_secret
+    from unittest.mock import MagicMock
+
+    monkeypatch.delenv("SCOUTSCHOLAR_CALLBACK_SECRET", raising=False)
+
+    req = MagicMock()
+    req.headers = {}
+    req.query_params = {}
+
+    assert _verify_callback_secret(req) is True
+
+
+def test_verify_callback_secret_checks_bearer_header(monkeypatch):
+    from main import _verify_callback_secret
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("SCOUTSCHOLAR_CALLBACK_SECRET", "test-secret")
+
+    req_wrong = MagicMock()
+    req_wrong.headers = {"authorization": "Bearer wrong-secret"}
+    req_wrong.query_params = {}
+    assert _verify_callback_secret(req_wrong) is False
+
+    req_right = MagicMock()
+    req_right.headers = {"authorization": "Bearer test-secret"}
+    req_right.query_params = {}
+    assert _verify_callback_secret(req_right) is True
+
+
+def test_verify_callback_secret_falls_back_to_query_param(monkeypatch):
+    from main import _verify_callback_secret
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("SCOUTSCHOLAR_CALLBACK_SECRET", "test-secret")
+
+    req = MagicMock()
+    req.headers = {}
+    req.query_params = {"secret": "test-secret"}
+    assert _verify_callback_secret(req) is True
+
+    req_bad = MagicMock()
+    req_bad.headers = {}
+    req_bad.query_params = {"secret": "wrong"}
+    assert _verify_callback_secret(req_bad) is False

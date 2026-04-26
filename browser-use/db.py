@@ -10,13 +10,13 @@ import psycopg2.extras
 import psycopg2.pool
 
 
-DEFAULT_DATABASE_URL = "postgresql://scoutscholar:CHANGE_ME@localhost:5432/scoutscholar"
-
 _pool: psycopg2.pool.ThreadedConnectionPool | None = None
 
 
 def get_database_url() -> str:
-    database_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL environment variable is required")
     parsed = urlparse(database_url)
     if parsed.hostname == "postgres" and not Path("/.dockerenv").exists():
         netloc = parsed.netloc.replace("@postgres", "@localhost")

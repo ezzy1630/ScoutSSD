@@ -1,14 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from datetime import datetime
+import html as _html_module
+import hmac
 import json
+import logging
 import os
+import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
@@ -37,6 +44,8 @@ from supervisor import SupervisorService
 
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIR = Path("/app/source_configs") if Path("/app/source_configs").exists() else REPO_ROOT / "source_configs"
@@ -163,6 +172,26 @@ def supervisor_enabled() -> bool:
     return env_truthy("SCOUTSCHOLAR_SUPERVISOR_ENABLED", default=True)
 
 
+def _h(text):
+    """HTML-escape user-controlled text to prevent XSS."""
+    if text is None:
+        return ""
+    return _html_module.escape(str(text))
+
+
+def _verify_callback_secret(request: Request) -> bool:
+    """Verify the callback secret from the request header or query param."""
+    expected = os.environ.get("SCOUTSCHOLAR_CALLBACK_SECRET", "")
+    if not expected:
+        return True
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.startswith("Bearer "):
+        provided = auth_header[7:]
+    else:
+        provided = str(request.query_params.get("secret", ""))
+    return hmac.compare_digest(provided, expected)
+
+
 def _source_supports_interactive_connect(config: dict) -> bool:
     return bool(config.get("login_required") or config.get("supports_auth") or config.get("connect_url"))
 
@@ -182,6 +211,38 @@ def require_operator_token(request: Request) -> None:
     provided = request.headers.get(OPERATOR_TOKEN_HEADER, "").strip()
     if provided != expected:
         raise HTTPException(403, "Missing or invalid operator token")
+
+
+_rate_limit_store: dict[str, list[float]] = defaultdict(list)
+RATE_LIMIT_PER_MINUTE = 60
+
+
+def _check_rate_limit(key: str) -> bool:
+    now = time.time()
+    window = _rate_limit_store[key]
+    _rate_limit_store[key] = [t for t in window if now - t < 60]
+    if len(_rate_limit_store[key]) >= RATE_LIMIT_PER_MINUTE:
+        return False
+    _rate_limit_store[key].append(now)
+    return True
+
+
+def _validate_uuid(value: str) -> bool:
+    return bool(re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', value.lower()))
+
+
+def _validate_preparation_id(preparation_id: str) -> bool:
+    return _validate_uuid(preparation_id)
+
+
+def _check_db_connection() -> str:
+    try:
+        from db import get_conn
+        conn = get_conn()
+        conn.close()
+        return "connected"
+    except Exception:
+        return "disconnected"
 
 
 @asynccontextmanager
@@ -208,6 +269,44 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ScoutScholar Browser-Use Service", version="2.0.0", lifespan=lifespan)
 
+ALLOWED_ORIGINS = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8000").split(",")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.time()
+    response = await call_next(request)
+    duration = time.time() - start
+    logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({duration:.3f}s)")
+    return response
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+    return response
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host if request.client else "unknown"
+    if not _check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    response = await call_next(request)
+    return response
+
 
 @app.get("/health", response_model=HealthResponse)
 async def health():
@@ -223,6 +322,15 @@ async def health():
         sources_loaded=len(list(SOURCE_DIR.glob("*.json"))),
         supervisor_running=getattr(app.state.supervisor, "_running", False),
     )
+
+
+@app.get("/healthz")
+async def healthz():
+    return {
+        "status": "ok",
+        "version": os.environ.get("APP_VERSION", "dev"),
+        "database": _check_db_connection(),
+    }
 
 
 @app.get("/supervisor/status")
@@ -431,6 +539,8 @@ async def review_pending(limit: int = 20):
 
 @app.post("/review/{preparation_id}/approve")
 async def review_approve(preparation_id: str, request: Request, req: ReviewActionRequest | None = None):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
     require_operator_token(request)
     prep = get_preparation_with_draft(preparation_id)
     if not prep:
@@ -441,6 +551,8 @@ async def review_approve(preparation_id: str, request: Request, req: ReviewActio
 
 @app.post("/review/{preparation_id}/deny")
 async def review_deny(preparation_id: str, request: Request, req: ReviewActionRequest | None = None):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
     require_operator_token(request)
     prep = get_preparation_with_draft(preparation_id)
     if not prep:
@@ -451,6 +563,8 @@ async def review_deny(preparation_id: str, request: Request, req: ReviewActionRe
 
 @app.post("/api/preparations/{preparation_id}/approve")
 async def approve_preparation(preparation_id: str, request: Request):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
     body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
     comment = body.get("comment", "Approved via dashboard")
     mark_preparation_approved(preparation_id, comment)
@@ -459,6 +573,8 @@ async def approve_preparation(preparation_id: str, request: Request):
 
 @app.post("/api/preparations/{preparation_id}/deny")
 async def deny_preparation(preparation_id: str, request: Request):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
     body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
     comment = body.get("comment", "Denied via dashboard")
     mark_preparation_denied(preparation_id, comment)
@@ -467,6 +583,8 @@ async def deny_preparation(preparation_id: str, request: Request):
 
 @app.post("/api/preparations/{preparation_id}/submit")
 async def submit_preparation(preparation_id: str):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
     prep = fetch_preparation(preparation_id)
     if not prep:
         raise HTTPException(status_code=404, detail="Preparation not found")
@@ -522,42 +640,49 @@ def _render_prep_card(prep: dict) -> str:
     screenshot_html = ""
     paths = screenshot_paths if isinstance(screenshot_paths, list) else []
     if paths:
-        screenshot_html = f'<img src="/screenshots/{Path(paths[0]).name}" alt="screenshot" style="max-width:100%;border:1px solid #ccc;margin-top:8px;border-radius:4px">'
+        img_name = _h(Path(paths[0]).name)
+        screenshot_html = f'<img src="/screenshots/{img_name}" alt="screenshot" style="max-width:100%;border:1px solid #ccc;margin-top:8px;border-radius:4px">'
 
     essay_section = ""
     if essay_prompt:
         essay_section = f"""
         <div class="field-label">Essay prompt</div>
-        <div class="essay-prompt">{essay_prompt}</div>
+        <div class="essay-prompt">{_h(essay_prompt)}</div>
         """
     if draft_content:
+        truncated = draft_content[:3000] + ("…" if len(draft_content) > 3000 else "")
         essay_section += f"""
         <div class="field-label">Draft essay</div>
-        <pre class="draft">{draft_content[:3000]}{"…" if len(draft_content) > 3000 else ""}</pre>
+        <pre class="draft">{_h(truncated)}</pre>
         """
 
+    url_html = ""
+    if current_url:
+        display_url = _h(current_url[:80] + "…") if len(current_url) > 80 else _h(current_url)
+        url_html = f'<div class="url"><a href="{_h(current_url)}" target="_blank">{display_url}</a></div>'
+
     return f"""
-    <div class="card" id="prep-{prep_id}">
+    <div class="card" id="prep-{_h(prep_id)}">
       <div class="card-header">
-        <span class="title">{title}</span>
-        <span class="badge badge-{status}">{status.replace("_", " ")}</span>
+        <span class="title">{_h(title)}</span>
+        <span class="badge badge-{_h(status)}">{_h(status.replace("_", " "))}</span>
       </div>
       <div class="meta">
-        <span>💰 {amount_str}</span>
-        <span>📅 {deadline_str}</span>
-        <span>🔗 {source}</span>
-        <span>⭐ {score_str}</span>
+        <span>💰 {_h(amount_str)}</span>
+        <span>📅 {_h(deadline_str)}</span>
+        <span>🔗 {_h(source)}</span>
+        <span>⭐ {_h(score_str)}</span>
       </div>
-      {f'<div class="url"><a href="{current_url}" target="_blank">{current_url[:80]}…</a></div>' if current_url else ""}
+      {url_html}
       {screenshot_html}
       {essay_section}
-        <div class="actions">
-        <button class="btn btn-approve" onclick="approvePrep('{prep_id}')">✅ Approve</button>
-        <button class="btn btn-deny" onclick="denyPrep('{prep_id}')">❌ Deny</button>
-        <button class="btn btn-submit" onclick="submitPrep('{prep_id}')" {submit_disabled}>🚀 Submit Application</button>
-        </div>
+      <div class="actions">
+        <button class="btn btn-approve" onclick="approvePrep('{_h(prep_id)}')">✅ Approve</button>
+        <button class="btn btn-deny" onclick="denyPrep('{_h(prep_id)}')">❌ Deny</button>
+        <button class="btn btn-submit" onclick="submitPrep('{_h(prep_id)}')" {submit_disabled}>🚀 Submit Application</button>
+      </div>
     </div>
-"""
+    """
 
 
 _OPS_UI_CSS = """
@@ -652,15 +777,17 @@ async def ops_ui():
 
 @app.get("/ops/ui/{preparation_id}", response_class=HTMLResponse)
 async def ops_ui_detail(preparation_id: str):
+    if not _validate_preparation_id(preparation_id):
+        raise HTTPException(400, "Invalid preparation ID format")
     prep = get_preparation_with_draft(preparation_id)
     if not prep:
         raise HTTPException(404, "Preparation not found")
     card = _render_prep_card(dict(prep))
     html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-        <title>ScoutScholar — Review: {prep.get("title", "")}</title>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <title>ScoutScholar — Review: {_h(prep.get("title", ""))}</title>
         <style>{_OPS_UI_CSS}</style>
     </head>
     <body>
@@ -675,15 +802,17 @@ async def ops_ui_detail(preparation_id: str):
 # ─── Ops Delivery Callback (Telegram webhook / external approve trigger) ────
 
 @app.post("/ops/delivery/callback")
-async def delivery_callback(req: DeliveryCallbackRequest):
+async def delivery_callback(req: DeliveryCallbackRequest, request: Request):
     """Secure endpoint for external triggers (Telegram poller, n8n, etc.) to
     approve or deny a preparation without needing a browser session.
 
     Protected by SCOUTSCHOLAR_CALLBACK_SECRET env var if set.
     """
-    expected_secret = os.getenv("SCOUTSCHOLAR_CALLBACK_SECRET")
-    if expected_secret and req.secret != expected_secret:
-        raise HTTPException(403, "Invalid callback secret")
+    if not _verify_callback_secret(request):
+        raise HTTPException(status_code=403, detail="Invalid callback secret")
+
+    if not _validate_preparation_id(req.preparation_id):
+        raise HTTPException(status_code=400, detail="Invalid preparation ID format")
 
     prep = get_preparation_with_draft(req.preparation_id)
     if not prep:
