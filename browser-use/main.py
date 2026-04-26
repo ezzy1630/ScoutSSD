@@ -634,7 +634,7 @@ async def delivery_callback(req: DeliveryCallbackRequest):
 @app.post("/ops/reconcile")
 async def ops_reconcile(request: Request):
     require_operator_token(request)
-    """Fix the approval-submission gap: promote any approved telegram_notification rows
+    """Fix the approval-submission gap: promote any approved notification rows
     to approved_to_submit in application_preparations."""
     count = reconcile_approved_deliveries()
     return {"ok": True, "reconciled": count}
@@ -700,31 +700,7 @@ async def sources_health():
         if is_stale:
             stale_sources.append(source_name)
 
-    # Alert via Telegram if there are stale sources (debounced by system_events)
-    if stale_sources:
-        try:
-            from notifier import send_simple_message, telegram_enabled
-            from db import fetch_one as _fetch_one
-            if telegram_enabled():
-                # Check if we alertd within the last hour
-                recent = _fetch_one(
-                    """
-                    SELECT id FROM system_events
-                    WHERE event_type = 'session_stale_alert'
-                      AND created_at > NOW() - INTERVAL '1 hour'
-                    LIMIT 1
-                    """
-                )
-                if not recent:
-                    msg = (
-                        f"⚠️ *Session Staleness Alert*\n\n"
-                        f"The following sources have sessions older than {STALE_DAYS} days:\n"
-                        + "\n".join(f"• `{s}`" for s in stale_sources)
-                    )
-                    await send_simple_message(msg)
-                    log_system_event("session_stale_alert", "Stale session alert sent", {"stale_sources": stale_sources})
-        except Exception as exc:
-            log_system_event("session_health_alert_error", f"Failed to send stale alert: {exc}", {})
+    # TODO: Discord notification integration (Phase 4) — replace stale session alerts
 
     return {"sources": health_rows, "stale_count": len(stale_sources)}
 

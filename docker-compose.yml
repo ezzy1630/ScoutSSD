@@ -62,10 +62,12 @@ services:
       SUPERVISOR_TICK_SECONDS: ${SUPERVISOR_TICK_SECONDS:-30}
       # Field discovery — set false to skip Playwright form scanning
       SCOUTSCHOLAR_FIELD_DISCOVERY_ENABLED: ${SCOUTSCHOLAR_FIELD_DISCOVERY_ENABLED:-true}
-      # Telegram review notifications
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      # Public URL of this service (used in Telegram approve/deny links)
+# Discord review notifications
+    DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+    DISCORD_REVIEW_CHANNEL_ID: ${DISCORD_REVIEW_CHANNEL_ID:-}
+    DISCORD_ERROR_CHANNEL_ID: ${DISCORD_ERROR_CHANNEL_ID:-}
+    DISCORD_DIGEST_CHANNEL_ID: ${DISCORD_DIGEST_CHANNEL_ID:-}
+    # Public URL of this service
       SCOUTSCHOLAR_OPS_URL: ${SCOUTSCHOLAR_OPS_URL:-http://localhost:8001}
       # Secure callback secret for /ops/delivery/callback endpoint
       SCOUTSCHOLAR_CALLBACK_SECRET: ${SCOUTSCHOLAR_CALLBACK_SECRET:-}
@@ -109,30 +111,4 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # ─── Telegram Poller ────────────────────────────────────────
-  # Standalone long-polling process for approve/deny/status commands.
-  # Shares the browser-use image — no extra build needed.
-  telegram-poller:
-    build:
-      context: ./browser-use
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - browser-use
-    environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://scoutscholar:scoutscholar_dev_change_me@postgres:5432/scoutscholar}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      # Points to the browser-use service (internal Docker network)
-      SCOUTSCHOLAR_OPS_URL: http://browser-use:8000
-      SCOUTSCHOLAR_CALLBACK_SECRET: ${SCOUTSCHOLAR_CALLBACK_SECRET:-}
-      SCOUTSCHOLAR_OPERATOR_TOKEN: ${SCOUTSCHOLAR_OPERATOR_TOKEN:-}
-      SCOUTSCHOLAR_TELEGRAM_WEBHOOK_MODE: ${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_MODE:-false}
-      SCOUTSCHOLAR_TELEGRAM_WEBHOOK_URL: ${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_URL:-}
-      SCOUTSCHOLAR_TELEGRAM_WEBHOOK_SECRET: ${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_SECRET:-}
-      SCOUTSCHOLAR_TELEGRAM_WEBHOOK_PORT: ${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_PORT:-8010}
-    command: ["python", "telegram_poller.py"]
-    ports:
-      - "${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_PORT:-8010}:${SCOUTSCHOLAR_TELEGRAM_WEBHOOK_PORT:-8010}"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+

@@ -100,7 +100,8 @@ class SupervisorService:
         self._last_auth_gate_signature: str | None = None
         # Tracks when we last forced a discovery run per source (prevents queue starvation)
         self._last_forced_discovery: Dict[str, datetime] = {}
-        # Tracks which preparation_ids have had a Telegram notification sent recently (dedup)
+        # Tracks which preparation_ids have had a notification sent recently (dedup)
+        # TODO: Discord notification integration (Phase 4)
         self._notification_sent_at: Dict[str, datetime] = {}
 
     # Human escalation is only needed for these categories — everything else auto-resolves
@@ -265,15 +266,7 @@ class SupervisorService:
                 log_system_event("forced_discovery_error", f"Forced discovery failed for {source_name}: {exc}", {"source": source_name})
 
 
-    def _should_send_review_notification(self, preparation_id: str) -> bool:
-        """Return True only if we haven't already sent a Telegram notification for this
-        preparation within the last 24 hours (dedup guard)."""
-        now = datetime.now(timezone.utc)
-        last_sent = self._notification_sent_at.get(preparation_id)
-        if last_sent and (now - last_sent).total_seconds() < 86400:
-            return False
-        self._notification_sent_at[preparation_id] = now
-        return True
+    # TODO: Discord notification integration (Phase 4)
 
     def inspect_state(self) -> Dict[str, object]:
         stale_sources: List[Dict[str, object]] = []
@@ -681,20 +674,7 @@ class SupervisorService:
             except Exception as exc:
                 log_system_event("recommender_error", f"Failed to upsert recommender: {exc}", {"scholarship_id": str(scholarship["id"])})
 
-        # ── Telegram review notification (item 6) ────────────────────────────
-        if status == "ready_for_review":
-            try:
-                from notifier import send_review_notification
-                if self._should_send_review_notification(preparation_id):
-                    await send_review_notification(preparation_id)
-                else:
-                    log_system_event(
-                        "telegram_dedup_skip",
-                        f"Skipped duplicate Telegram notification for preparation {preparation_id}",
-                        {"preparation_id": preparation_id},
-                    )
-            except Exception as exc:
-                log_system_event("telegram_error", f"Failed to send review notification: {exc}", {"preparation_id": preparation_id})
+        # TODO: Discord notification integration (Phase 4)
 
     async def verify_application_url(
         self,

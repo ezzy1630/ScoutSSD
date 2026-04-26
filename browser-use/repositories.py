@@ -968,43 +968,7 @@ def mark_preparation_denied(preparation_id: str, comment: str | None = None) -> 
     )
 
 
-# ─── Telegram Notification Tracking ─────────────────────────────────────────
-
-def record_telegram_notification(
-    preparation_id: str,
-    *,
-    message_id: str | None = None,
-    chat_id: str | None = None,
-    status: str = "sent",
-    metadata: Dict[str, object] | None = None,
-) -> str:
-    row = fetch_one(
-        """
-        INSERT INTO telegram_notifications
-            (preparation_id, message_id, chat_id, status, metadata)
-        VALUES (%s, %s, %s, %s, %s)
-        RETURNING id
-        """,
-        (preparation_id, message_id, chat_id, status, json.dumps(metadata or {})),
-    )
-    return str(row["id"])
-
-
-def update_telegram_notification_response(
-    preparation_id: str,
-    *,
-    status: str,
-    actor: str = "user",
-) -> None:
-    execute(
-        """
-        UPDATE telegram_notifications
-        SET status = %s, response_at = NOW(), response_actor = %s
-        WHERE preparation_id = %s
-          AND status = 'sent'
-        """,
-        (status, actor, preparation_id),
-    )
+# TODO: Discord notification integration (Phase 4)
 
 
 # ─── Essay Rating ────────────────────────────────────────────────────────────
@@ -1122,7 +1086,7 @@ def record_submission_confirmation(
 def reconcile_approved_deliveries() -> int:
     """Fix the approval-submission gap.
 
-    Any application_preparation that has a telegram_notification with status='approved'
+    Any application_preparation that has a notification with status='approved'
     but still has status='ready_for_review' is promoted to 'approved_to_submit'.
     Returns the number of rows updated.
     """

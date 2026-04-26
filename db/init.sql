@@ -349,6 +349,8 @@ CREATE INDEX IF NOT EXISTS idx_submissions_status_source
     ON submissions(status);
 CREATE INDEX IF NOT EXISTS idx_submissions_url ON submissions(submission_url);
 
+-- DEPRECATED: telegram_notifications table — retained for data migration only.
+-- New notifications use Discord. This table can be dropped after migration.
 -- Telegram notification tracking (item 6)
 CREATE TABLE IF NOT EXISTS telegram_notifications (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
