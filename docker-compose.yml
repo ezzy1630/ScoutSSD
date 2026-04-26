@@ -91,6 +91,26 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+# ─── Discord Bot ───────────────────────────────────────────
+discord-bot:
+    build:
+      context: ./browser-use
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - browser-use
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://scoutscholar:scoutscholar_dev_change_me@postgres:5432/scoutscholar}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_REVIEW_CHANNEL_ID: ${DISCORD_REVIEW_CHANNEL_ID:-}
+      DISCORD_ERROR_CHANNEL_ID: ${DISCORD_ERROR_CHANNEL_ID:-}
+      DISCORD_DIGEST_CHANNEL_ID: ${DISCORD_DIGEST_CHANNEL_ID:-}
+      SCOUTSCHOLAR_OPS_URL: http://browser-use:8000
+      SCOUTSCHOLAR_CALLBACK_SECRET: ${SCOUTSCHOLAR_CALLBACK_SECRET:-}
+    command: ["python", "discord_bot.py"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   # ─── Dashboard ─────────────────────────────────────────────
   dashboard:
     build:
