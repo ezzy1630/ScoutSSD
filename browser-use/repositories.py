@@ -686,14 +686,14 @@ def list_pending_preparations(limit: int = 25) -> List[Dict[str, object]]:
                 ap.priority_score,
                 ap.status,
                 ap.essay_status,
-                COALESCE(
-                    (SELECT AVG(era.rating) FROM essay_ratings era
-                     JOIN drafts d ON d.id = ap.essay_draft_id
-                     WHERE era.draft_id = d.id),
-                    CASE WHEN ap.essay_status = 'grounded_ready' THEN 85.0
-                         WHEN ap.essay_status = 'needs_revision' THEN 50.0
-                         ELSE 70.0 END
-                ) AS essay_quality_score,
+COALESCE(
+(SELECT AVG((se.metadata->>'rating')::float) FROM system_events se
+WHERE se.event_type = 'essay_rating'
+AND se.metadata->>'draft_id' = ap.essay_draft_id::text),
+CASE WHEN ap.essay_status = 'grounded_ready' THEN 85.0
+WHEN ap.essay_status = 'needs_revision' THEN 50.0
+ELSE 70.0 END
+) AS essay_quality_score,
                 s.id AS scholarship_id,
                 s.title,
                 s.source,

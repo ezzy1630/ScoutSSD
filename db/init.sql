@@ -185,7 +185,7 @@ CREATE TABLE IF NOT EXISTS application_preparations (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     scholarship_id UUID NOT NULL REFERENCES scholarships(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'new'
-        CHECK (status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay','research_ready','blocked_action_needed','ready_for_review','approved_to_submit','submitted','failed')),
+        CHECK (status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay','research_ready','blocked_action_needed','ready_for_review','approved_to_submit','queued_for_submission','submitted','submission_failed','failed','expired')),
     tier TEXT,
     priority_score NUMERIC DEFAULT 0,
     needs_review BOOLEAN DEFAULT false,
@@ -231,8 +231,8 @@ ALTER TABLE answer_bank_entries ADD COLUMN IF NOT EXISTS style_notes JSONB DEFAU
 
 ALTER TABLE application_preparations DROP CONSTRAINT IF EXISTS application_preparations_status_check;
 ALTER TABLE application_preparations
-    ADD CONSTRAINT application_preparations_status_check
-    CHECK (status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay','research_ready','blocked_action_needed','ready_for_review','approved_to_submit','submitted','failed','expired'));
+ADD CONSTRAINT application_preparations_status_check
+CHECK (status IN ('new','needs_qualification','qualified','preparing_fields','preparing_essay','research_ready','blocked_action_needed','ready_for_review','approved_to_submit','queued_for_submission','submitted','submission_failed','failed','expired'));
 ALTER TABLE application_preparations ADD COLUMN IF NOT EXISTS platform_step TEXT;
 ALTER TABLE application_preparations ADD COLUMN IF NOT EXISTS review_reached_at TIMESTAMPTZ;
 ALTER TABLE application_preparations ADD COLUMN IF NOT EXISTS confirmation_reached_at TIMESTAMPTZ;
