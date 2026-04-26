@@ -339,6 +339,46 @@ def test_extract_bold_items_can_fall_back_to_detail_page_metadata():
     assert items[0]["application_url"] == "https://bold.org/scholarships/justin-moeller-memorial-scholarship/"
 
 
+def test_run_scraper_uses_browser_use_when_method_is_browser_use(monkeypatch):
+    import asyncio
+    import scraper
+
+    observed = {"http": 0, "playwright": 0, "browser_use": 0}
+
+    async def fake_http_scrape(config: dict, max_items: int, session_state=None):
+        observed["http"] += 1
+        return [{"title": "HTTP scholarship", "source": config["name"]}]
+
+    async def fake_playwright_scrape(*args, **kwargs):
+        observed["playwright"] += 1
+        return []
+
+    async def fake_browser_use_scrape(config: dict, max_items: int):
+        observed["browser_use"] += 1
+        return [{"title": "Browser scholarship"}]
+
+    monkeypatch.setenv("SCOUTSCHOLAR_ALLOW_BACKGROUND_BROWSER", "1")
+    monkeypatch.setattr(scraper, "_http_scrape", fake_http_scrape)
+    monkeypatch.setattr(scraper, "_playwright_scrape", fake_playwright_scrape)
+    monkeypatch.setattr(scraper, "_browser_use_scrape", fake_browser_use_scrape)
+    monkeypatch.setattr(scraper, "_load_session_state", lambda name: None)
+
+    items = asyncio.run(
+        scraper.run_scraper(
+            {
+                "name": "bold_org",
+                "url": "https://example.com",
+                "scrape_method": "browser_use",
+            },
+            5,
+        )
+    )
+
+    assert items == [{"title": "Browser scholarship"}]
+    assert observed["browser_use"] == 1, "_browser_use_scrape should be called when method=browser_use"
+    assert observed["playwright"] <= 1, "_playwright_scrape should not be called twice"
+
+
 def test_extract_structured_items_reads_json_ld_scholarship_metadata():
     import asyncio
     import scraper

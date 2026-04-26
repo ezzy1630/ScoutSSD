@@ -840,7 +840,7 @@ async def run_scraper(config: dict, max_items: int = 20) -> list:
         if rendered_items:
             return rendered_items
     if method == "browser_use":
-        rendered_items = await _playwright_scrape(config, max_items, storage_state=session_state)
+        rendered_items = await _browser_use_scrape(config, max_items)
         if rendered_items:
             return rendered_items
         return await _browser_use_scrape(config, max_items)
