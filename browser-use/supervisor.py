@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
+import logging
 import os
+import signal
+import time
 from pathlib import Path
 from typing import Dict, List
 from urllib.parse import urlparse
@@ -53,6 +56,16 @@ from repositories import (
 )
 from model_router import env_truthy
 from session_store import load_saved_session
+
+logger = logging.getLogger(__name__)
+
+_shutdown_requested = False
+
+
+def _handle_signal(signum, frame):
+    global _shutdown_requested
+    _shutdown_requested = True
+    logger.info("Shutdown signal received, finishing current tick...")
 
 
 def select_next_action(state: Dict[str, object]) -> Dict[str, object]:
@@ -212,10 +225,26 @@ class SupervisorService:
                 continue
             await asyncio.sleep(self.tick_seconds)
 
-    async def run_tick(self) -> Dict[str, object]:
+    async def run_tick(self, *, force_scrape: bool = False) -> Dict[str, object]:
         async with self._lock:
             state = self.inspect_state()
-            action = select_next_action(state)
+            if force_scrape:
+                action = {"type": "discover_source"}
+                stale_sources = sorted(
+                    state.get("stale_sources", []),
+                    key=lambda item: item.get("yield_score", 0),  # type: ignore[union-attr]
+                    reverse=True,
+                )
+                if stale_sources:
+                    action["source"] = stale_sources[0]["source"]
+                else:
+                    for config in list_source_configs(self.source_dir):
+                        if config.get("enabled", True) is False:
+                            continue
+                        action["source"] = config["name"]
+                        break
+            else:
+                action = select_next_action(state)
             self.last_action = action
         self.last_tick_at = datetime.now(timezone.utc).isoformat()
 
@@ -1140,3 +1169,67 @@ class SupervisorService:
         if source_name == "fastweb":
             return host.endswith("fastweb.com")
         return False
+
+
+def run_scheduled(config: dict | None = None):
+    """Run the supervisor on a fixed schedule.
+
+    Environment variables:
+    - SCOUTSCHOLAR_TICK_INTERVAL: seconds between ticks (default: 300 = 5 min)
+    - SCOUTSCHOLAR_SCRAPE_INTERVAL: ticks between scrape cycles (default: 12 = every hour)
+    - SCOUTSCHOLAR_MAX_TICKS: max ticks before shutdown (default: 0 = unlimited)
+    """
+    global _shutdown_requested
+    _shutdown_requested = False
+    signal.signal(signal.SIGINT, _handle_signal)
+    signal.signal(signal.SIGTERM, _handle_signal)
+
+    tick_interval = int(os.environ.get("SCOUTSCHOLAR_TICK_INTERVAL", "300"))
+    scrape_interval = int(os.environ.get("SCOUTSCHOLAR_SCRAPE_INTERVAL", "12"))
+    max_ticks = int(os.environ.get("SCOUTSCHOLAR_MAX_TICKS", "0"))
+
+    tick_count = 0
+    source_dir = Path(os.environ.get("SCOUTSCHOLAR_SOURCE_DIR", "source_configs"))
+    profile_path = Path(os.environ.get("PROFILE_SUMMARY_PATH", "00-Profile/profile-summary.md"))
+    essay_dir = Path(os.environ.get("SCOUTSCHOLAR_ESSAY_DIR", "obsidian-vault"))
+    data_dir = Path(os.environ.get("SCOUTSCHOLAR_DATA_DIR", "data"))
+
+    supervisor = SupervisorService(
+        source_dir=source_dir,
+        profile_path=profile_path,
+        essay_dir=essay_dir,
+        data_dir=data_dir,
+        tick_seconds=tick_interval,
+    )
+
+    logger.info(f"Supervisor scheduler started: tick={tick_interval}s, scrape_every={scrape_interval} ticks")
+
+    while not _shutdown_requested:
+        tick_count += 1
+        if max_ticks > 0 and tick_count > max_ticks:
+            logger.info(f"Reached max ticks ({max_ticks}), shutting down")
+            break
+
+        force_scrape = (tick_count % scrape_interval == 0)
+
+        try:
+            logger.info(f"Tick {tick_count} (force_scrape={force_scrape})")
+            asyncio.run(supervisor.run_tick(force_scrape=force_scrape))
+        except Exception as e:
+            logger.error(f"Tick {tick_count} failed: {e}", exc_info=True)
+
+        if _shutdown_requested:
+            break
+
+        logger.info(f"Tick {tick_count} complete, sleeping {tick_interval}s")
+        time.sleep(tick_interval)
+
+    logger.info("Supervisor scheduler stopped")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    run_scheduled()

@@ -1248,3 +1248,32 @@ def test_select_next_action_does_not_auto_approve_low_essay_quality():
     action = select_next_action(state)
 
     assert action["type"] == "prepare_application"
+
+
+def test_run_scheduled_max_ticks(monkeypatch):
+    """Verify scheduler stops after max_ticks."""
+    monkeypatch.setenv("SCOUTSCHOLAR_TICK_INTERVAL", "0")
+    monkeypatch.setenv("SCOUTSCHOLAR_MAX_TICKS", "2")
+    monkeypatch.setenv("SCOUTSCHOLAR_SCRAPE_INTERVAL", "1")
+
+    from supervisor import run_scheduled, SupervisorService
+
+    tick_results = []
+
+    async def fake_run_tick(self, *, force_scrape=False):
+        tick_results.append(force_scrape)
+
+    monkeypatch.setattr(SupervisorService, "run_tick", fake_run_tick)
+
+    run_scheduled()
+
+    assert len(tick_results) == 2
+
+
+def test_run_tick_accepts_force_scrape():
+    """Verify run_tick accepts force_scrape parameter."""
+    from supervisor import SupervisorService
+    import inspect
+
+    sig = inspect.signature(SupervisorService.run_tick)
+    assert "force_scrape" in sig.parameters

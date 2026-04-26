@@ -76,6 +76,10 @@ services:
       SCOUTSCHOLAR_TIME_ZONE: ${SCOUTSCHOLAR_TIME_ZONE:-America/Los_Angeles}
       # Session health monitoring
       SCOUTSCHOLAR_SESSION_STALE_DAYS: ${SCOUTSCHOLAR_SESSION_STALE_DAYS:-7}
+      # Supervisor scheduling
+      SCOUTSCHOLAR_TICK_INTERVAL: ${SCOUTSCHOLAR_TICK_INTERVAL:-300}
+      SCOUTSCHOLAR_SCRAPE_INTERVAL: ${SCOUTSCHOLAR_SCRAPE_INTERVAL:-12}
+      SCOUTSCHOLAR_MAX_TICKS: ${SCOUTSCHOLAR_MAX_TICKS:-0}
       # Gemini Vision eligibility extraction (opt-in)
       SCOUTSCHOLAR_GEMINI_VISION_ENABLED: ${SCOUTSCHOLAR_GEMINI_VISION_ENABLED:-false}
       # Master auto-submit switch (keep false unless explicitly enabling)
