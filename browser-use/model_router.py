@@ -201,7 +201,7 @@ def build_llm(candidate: str, *, temperature: float = 0):
     base_url = provider_base_url(provider).rstrip("/")
     kwargs = {
         "api_key": api_key,
-        "model": candidate,
+        "model": candidate.split("/", 1)[1] if "/" in candidate else candidate,
         "timeout": 120,
     }
     if base_url:

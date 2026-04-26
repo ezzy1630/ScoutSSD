@@ -39,3 +39,39 @@ def test_browser_model_candidates_include_openrouter(monkeypatch):
     candidates = browser_model_candidates(task="extract", budget_tier="cheap")
 
     assert "openrouter/deepseek/deepseek-r1:free" in candidates
+
+
+def test_build_llm_strips_provider_prefix(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    mock_chat = MagicMock(return_value="mock_llm")
+    mock_browser_use = MagicMock(ChatOpenAI=mock_chat)
+    monkeypatch.setitem(sys.modules, "browser_use", mock_browser_use)
+
+    from model_router import build_llm
+
+    build_llm("openai/gpt-4.1", temperature=0)
+    call_kwargs = mock_chat.call_args[1]
+    assert call_kwargs["model"] == "gpt-4.1", (
+        f"Expected model='gpt-4.1', got model='{call_kwargs['model']}'"
+    )
+
+
+def test_build_llm_strips_openrouter_prefix(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    mock_chat = MagicMock(return_value="mock_llm")
+    mock_browser_use = MagicMock(ChatOpenAI=mock_chat)
+    monkeypatch.setitem(sys.modules, "browser_use", mock_browser_use)
+
+    from model_router import build_llm
+
+    build_llm("openrouter/deepseek/deepseek-r1:free", temperature=0)
+    call_kwargs = mock_chat.call_args[1]
+    assert call_kwargs["model"] == "deepseek/deepseek-r1:free"
