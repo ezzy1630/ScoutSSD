@@ -5,8 +5,8 @@ import re
 from typing import Dict, Tuple
 
 
-FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
-SECTION_RE = re.compile(r"^##\s+(.+?)\n", re.MULTILINE)
+FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
+SECTION_RE = re.compile(r"^##\s+(.+?)\r?\n", re.MULTILINE)
 
 
 def split_frontmatter(markdown: str) -> Tuple[Dict[str, str], str]:
