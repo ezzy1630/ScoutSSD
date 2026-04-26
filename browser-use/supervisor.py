@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import os
 from pathlib import Path
 from typing import Dict, List
@@ -14,7 +13,6 @@ import httpx
 from application_targets import classify_page, extract_application_link
 from application_prep import build_canonical_fields, summarize_preparation
 from answer_bank import build_answer_bank
-from db import fetch_all
 from essay_engine import build_grounded_outline, compose_grounded_draft, score_source_overlap, truth_check_draft
 from fact_ledger import extract_fact_records
 from profile_loader import load_profile
