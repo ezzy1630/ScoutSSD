@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-DATABASE_URL="${DATABASE_URL:-postgresql://scoutscholar:CHANGE_ME@localhost:5432/scoutscholar}"
+DATABASE_URL="${DATABASE_URL:?DATABASE_URL environment variable must be set}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SESSION_DIR="$ROOT_DIR/docker-data/browser-use/sessions"
 PROFILE_DIR="$ROOT_DIR/docker-data/browser-use/profiles"

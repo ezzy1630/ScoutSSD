@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-psql "${DATABASE_URL:-postgresql://scoutscholar:CHANGE_ME@localhost:5432/scoutscholar}" -Atc "
+psql "${DATABASE_URL:?DATABASE_URL environment variable must be set}" -Atc "
 select 'browser_runs=' || count(*) from browser_runs
 union all
 select 'submission_audit_logs=' || count(*) from submission_audit_logs

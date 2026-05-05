@@ -6,11 +6,10 @@ from pathlib import Path
 import psycopg2
 
 
-DEFAULT_DATABASE_URL = "postgresql://scoutscholar:CHANGE_ME@localhost:5432/scoutscholar"
-
-
 def main() -> int:
-    database_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL environment variable is required")
     schema_path = Path(__file__).with_name("init.sql")
     sql = schema_path.read_text()
 
