@@ -54,7 +54,7 @@ Use `git-filter-repo` with a blob callback that replaces:
 After scrubbing, run these commands to confirm zero hits:
 - `git log --all -p -S "ORIGINAL_DB_PASSWORD"`
 - `git log --all -p -S "Your Name"`
-- `git log --all -p -S "DISCORD_ID_PREFIX"`
+- `git log --all -p -S "DISCORD_CHANNEL_ID_PREFIX"`
 - `git log --all -p -S "/home/YOUR_USERNAME"`
 
 ### Post-Scrub

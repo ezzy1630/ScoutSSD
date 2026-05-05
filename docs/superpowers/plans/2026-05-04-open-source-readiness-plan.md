@@ -81,7 +81,7 @@ Expected: NO output (zero matches)
 - [ ] **Step 7: Verify scrubbing — Discord IDs**
 Run:
 ```bash
-git log --all -p -S "DISCORD_ID_PREFIX" --oneline
+git log --all -p -S "DISCORD_CHANNEL_ID_PREFIX" --oneline
 ```
 Expected: NO output (zero matches)
 
