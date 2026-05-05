@@ -37,6 +37,7 @@ mlx-models*/
 # Personal data — real files kept locally, templates committed
 obsidian-vault/00-Profile/profile-summary.md
 obsidian-vault/01-Essays/*.md
+!obsidian-vault/01-Essays/essay-template.md
 obsidian-vault/03-VoiceProfile/voice-profile.json
 obsidian-vault/04-System/api-usage.md
 obsidian-vault/04-System/daily-log.md

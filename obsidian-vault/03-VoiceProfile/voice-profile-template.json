@@ -1,0 +1,43 @@
+{
+  "avg_sentence_length": 18,
+  "vocabulary_complexity": "medium",
+  "rhetorical_moves": [
+    "establishing context",
+    "narrative storytelling",
+    "personal reflection",
+    "demonstrating growth",
+    "connecting past to future",
+    "posing a question"
+  ],
+  "tone": "reflective and determined",
+  "common_themes": [
+    "overcoming challenges",
+    "personal growth",
+    "adaptability",
+    "resilience",
+    "self-discovery"
+  ],
+  "structural_patterns": [
+    "chronological narrative",
+    "problem-solution structure",
+    "anecdotal evidence",
+    "reflection on experience"
+  ],
+  "stylistic_quirks": [
+    "use of internal monologue",
+    "direct address to the reader",
+    "vivid sensory details",
+    "metaphorical language"
+  ],
+  "banned_ai_phrases": [
+    "in conclusion",
+    "it is important to note",
+    "furthermore",
+    "delve into",
+    "tapestry of",
+    "navigating the complexities"
+  ],
+  "contraction_rate": 0.3,
+  "avg_paragraph_length": 4,
+  "burstiness": 0.7
+}
