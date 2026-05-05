@@ -1,22 +1,55 @@
+# Environment and secrets
 .env
-.docker-data/
-docker-data/
-node_modules/
-.next/
-__pycache__/
-*.pyc
-*.log
-mlx-models*/
-.DS_Store
-__MACOSX/
-.venv/
-docker-data/
-logs/
-Docker_Disk_Img/
-*.docx
 .env.local
-.vscode/
-.idea/
 scoutscholar.env
 docker-compose.override.yml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
 .pytest_cache/
+
+# Node
+node_modules/
+.next/
+
+# Docker runtime
+.docker-data/
+docker-data/
+Docker_Disk_Img/
+logs/
+
+# macOS artifacts
+.DS_Store
+__MACOSX/
+
+# IDE
+.vscode/
+.idea/
+
+# ML models (large)
+mlx-models*/
+
+# Office files (may contain personal data)
+*.docx
+
+# Personal data — real files kept locally, templates committed
+obsidian-vault/00-Profile/profile-summary.md
+obsidian-vault/01-Essays/*.md
+obsidian-vault/03-VoiceProfile/voice-profile.json
+obsidian-vault/04-System/api-usage.md
+obsidian-vault/04-System/daily-log.md
+
+# Obsidian plugin bundles (install via Obsidian plugin manager, not git)
+obsidian-vault/.obsidian/plugins/
+
+# Application data (user-specific documents)
+data/
+
+# Browser session files
+*.session
+sessions/
+
+# Test/build artifacts
+browser-use/test_output.txt
