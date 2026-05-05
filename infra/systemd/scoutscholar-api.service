@@ -1,0 +1,23 @@
+[Unit]
+Description=ScoutScholar Browser-Use API (system service)
+DefaultDependencies=no
+After=scoutscholar.target network-online.target basic.target
+Wants=network-online.target
+PartOf=scoutscholar.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ScoutSSD/browser-use
+EnvironmentFile=%h/.config/scoutscholar/scoutscholar.env
+ExecStartPre=-/usr/bin/fuser -k 8000/tcp
+ExecStartPre=-/usr/bin/sleep 2
+ExecStart=/usr/bin/sudo -u %U -E %h/ScoutSSD/scripts/start-browser-use-wsl.sh
+Restart=always
+RestartSec=10
+TimeoutStartSec=120
+TimeoutStopSec=30
+KillMode=control-group
+OOMPolicy=continue
+
+[Install]
+WantedBy=scoutscholar.target

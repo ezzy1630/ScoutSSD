@@ -1,0 +1,19 @@
+[Unit]
+Description=ScoutScholar Discord Bot
+DefaultDependencies=no
+After=scoutscholar.target scoutscholar-api.service network-online.target basic.target
+Wants=network-online.target
+PartOf=scoutscholar.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ScoutSSD/browser-use
+EnvironmentFile=%h/.config/scoutscholar/scoutscholar.env
+ExecStart=/usr/bin/sudo -u %U -E /usr/bin/python3 %h/ScoutSSD/browser-use/discord_bot.py
+Restart=always
+RestartSec=10
+TimeoutStartSec=30
+TimeoutStopSec=15
+
+[Install]
+WantedBy=scoutscholar.target

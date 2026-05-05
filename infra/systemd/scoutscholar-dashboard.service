@@ -1,0 +1,16 @@
+[Unit]
+Description=ScoutScholar Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%u
+WorkingDirectory=%h/ScoutSSD/dashboard
+ExecStart=/usr/bin/npm run dev -- --port 3001
+Restart=on-failure
+RestartSec=10
+Environment=NODE_ENV=development
+
+[Install]
+WantedBy=multi-user.target
