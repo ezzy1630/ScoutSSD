@@ -1,0 +1,18 @@
+title = "ScoutSSD Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "scoutssd-database-url"
+description = "Hardcoded DATABASE_URL with password"
+regex = '''postgresql://[^:]+:[^@]+@'''
+tags = ["secret", "database"]
+
+[rules.allowlist]
+description = "Allow .env.example and template files"
+paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''']
+
+[allowlist]
+description = "Global allowlist for .env.example and template files"
+paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''']
