@@ -79,7 +79,7 @@ def test_format_submission_packet_includes_structured_fields_and_essay():
             "scholarship_title": "Dan Herbatschek Scholarship",
             "fields": [
                 {"field_name": "full_name", "value": "Your Name", "source_type": "fact_ledger"},
-                {"field_name": "email", "value": "eliezer@example.com", "source_type": "human_verified"},
+                {"field_name": "email", "value": "jane.doe@example.com", "source_type": "human_verified"},
             ],
             "essay_prompt": "Describe your goals.",
             "draft_content": "I care about building useful tools.",
@@ -88,7 +88,7 @@ def test_format_submission_packet_includes_structured_fields_and_essay():
 
     assert "Scholarship: Dan Herbatschek Scholarship" in packet
     assert "- full_name: Your Name" in packet
-    assert "- email: eliezer@example.com" in packet
+    assert "- email: jane.doe@example.com" in packet
     assert "Essay prompt: Describe your goals." in packet
     assert "Draft essay/content:\nI care about building useful tools." in packet
 

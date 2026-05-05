@@ -259,6 +259,6 @@ def test_chrome_is_running_wsl_fallback(monkeypatch):
 def test_detect_chrome_profile_root_for_windows(monkeypatch):
     from platform_host import chrome_profile_root
 
-    monkeypatch.setenv("LOCALAPPDATA", r"C:\\Users\\YOUR_USERNAME\\AppData\\Local")
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\\Users\\testuser\\AppData\\Local")
 
     assert str(chrome_profile_root("windows")).replace("/", "\\").endswith(r"Google\Chrome\User Data")

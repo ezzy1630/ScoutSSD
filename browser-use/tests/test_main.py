@@ -114,16 +114,16 @@ def test_build_submitter_packet_attaches_discovered_documents():
 def test_discover_standard_documents_classifies_known_files(tmp_path: Path):
     from main import _discover_standard_documents
 
-    (tmp_path / "ORIGINAL_NAME Resume.pdf").write_text("resume")
+    (tmp_path / "Jane Doe Resume.pdf").write_text("resume")
     (tmp_path / "Unofficial Transcript.pdf").write_text("transcript")
     (tmp_path / "notes.txt").write_text("ignore")
 
     documents = _discover_standard_documents(tmp_path)
 
     assert [document["document_type"] for document in documents] == ["resume", "transcript"]
-    assert [document["filename"] for document in documents] == ["ORIGINAL_NAME Resume.pdf", "Unofficial Transcript.pdf"]
+    assert [document["filename"] for document in documents] == ["Jane Doe Resume.pdf", "Unofficial Transcript.pdf"]
     assert [document["path"] for document in documents] == [
-        str(tmp_path / "ORIGINAL_NAME Resume.pdf"),
+        str(tmp_path / "Jane Doe Resume.pdf"),
         str(tmp_path / "Unofficial Transcript.pdf"),
     ]
 
@@ -131,13 +131,13 @@ def test_discover_standard_documents_classifies_known_files(tmp_path: Path):
 def test_discover_standard_documents_returns_manifest_metadata(tmp_path: Path):
     from main import _discover_standard_documents
 
-    resume = tmp_path / "ORIGINAL_NAME Resume.pdf"
+    resume = tmp_path / "Jane Doe Resume.pdf"
     resume.write_text("resume")
 
     documents = _discover_standard_documents(tmp_path)
 
     assert documents[0]["document_type"] == "resume"
-    assert documents[0]["filename"] == "ORIGINAL_NAME Resume.pdf"
+    assert documents[0]["filename"] == "Jane Doe Resume.pdf"
     assert documents[0]["autonomous_upload_allowed"] is False
     assert documents[0]["last_modified_at"]
 
