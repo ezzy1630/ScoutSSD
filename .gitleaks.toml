@@ -10,9 +10,9 @@ regex = '''postgresql://[^:]+:[^@]+@'''
 tags = ["secret", "database"]
 
 [rules.allowlist]
-description = "Allow .env.example and template files"
-paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''']
+description = "Allow .env.example, template files, and docs (plan/spec references use scrubbed placeholders)"
+paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''', '''^docs/''']
 
 [allowlist]
-description = "Global allowlist for .env.example and template files"
-paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''']
+description = "Global allowlist for .env.example, template files, docker-compose.yml (change_me defaults), and .gitleaks.toml (self-referencing regex)"
+paths = ['''.env\.example$''', '''profile-template\.md$''', '''essay-template\.md$''', '''voice-profile-template\.json$''', '''docker-compose\.yml$''', '''\.gitleaks\.toml$''']

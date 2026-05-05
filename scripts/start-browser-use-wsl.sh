@@ -11,7 +11,10 @@ if [ -f "$PROJECT_ROOT/.env" ]; then
   set -a; source "$PROJECT_ROOT/.env"; set +a
 fi
 
-export DATABASE_URL="${DATABASE_URL:-postgresql://scoutscholar:scoutscholar_dev_change_me@localhost:5432/scoutscholar}"
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "ERROR: DATABASE_URL must be set (e.g. in .env)" >&2
+  exit 1
+fi
 export BROWSER_USE_HEADLESS="${BROWSER_USE_HEADLESS:-false}"
 export SCOUTSCHOLAR_ENABLE_INTERACTIVE_CONNECT="${SCOUTSCHOLAR_ENABLE_INTERACTIVE_CONNECT:-true}"
 
