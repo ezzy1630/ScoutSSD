@@ -1347,7 +1347,7 @@ Expected: Zero leaks
 Run:
 ```bash
 cd "C:\Users\YOUR_USERNAME\Downloads\ScoutSSD\ScoutSSD"
-git ls-files | ForEach-Object { Select-String -Path $_ -Pattern "ORIGINAL_FIRST|ORIGINAL_LAST|eliezer\.rappeport|your-username|210-870|5551234567|/home/YOUR_USERNAME" -ErrorAction SilentlyContinue }
+git ls-files | ForEach-Object { Select-String -Path $_ -Pattern "ORIGINAL_NAME|ORIGINAL_EMAIL|ORIGINAL_USERNAME|ORIGINAL_PHONE|/home/YOUR_USERNAME" -ErrorAction SilentlyContinue }
 ```
 Expected: Zero matches (all personal data should be in gitignored files only)
 
